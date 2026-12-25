@@ -1,0 +1,32 @@
+[project]
+name = "tokenorbit-backend"
+version = "0.1.0"
+description = "TokenOrbit backend: 3D linear residual stream projection, Logit Lens, model adapters, and FastAPI service"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "numpy>=1.26.0",
+    "pydantic>=2.7.0",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27.0",
+    "pytest>=8.3.0",
+]
+
+[project.scripts]
+tokenorbit-mock = "adapters.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["core", "adapters", "server"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v"

@@ -1,0 +1,946 @@
+{
+  "$defs": {
+    "CandidateAnchor": {
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "title": "Token",
+          "type": "string"
+        },
+        "token_id": {
+          "minimum": 0,
+          "title": "Token Id",
+          "type": "integer"
+        },
+        "prob": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Prob",
+          "type": "number"
+        },
+        "role": {
+          "enum": [
+            "input",
+            "top1",
+            "top2",
+            "candidate"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "position_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Position 3D",
+          "type": "array"
+        },
+        "raw_norm": {
+          "minimum": 0.0,
+          "title": "Raw Norm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "token",
+        "token_id",
+        "prob",
+        "role",
+        "position_3d",
+        "raw_norm"
+      ],
+      "title": "CandidateAnchor",
+      "type": "object"
+    },
+    "EmbeddingNode": {
+      "additionalProperties": false,
+      "properties": {
+        "raw_norm": {
+          "minimum": 0.0,
+          "title": "Raw Norm",
+          "type": "number"
+        },
+        "cosine_to_final": {
+          "maximum": 1.0001,
+          "minimum": -1.0001,
+          "title": "Cosine To Final",
+          "type": "number"
+        },
+        "logit_lens": {
+          "$ref": "#/$defs/LogitLensSnapshot"
+        }
+      },
+      "required": [
+        "raw_norm",
+        "cosine_to_final",
+        "logit_lens"
+      ],
+      "title": "EmbeddingNode",
+      "type": "object"
+    },
+    "ExpertWeight": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "title": "Id",
+          "type": "integer"
+        },
+        "weight": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "weight"
+      ],
+      "title": "ExpertWeight",
+      "type": "object"
+    },
+    "LayerProjection3D": {
+      "additionalProperties": false,
+      "properties": {
+        "layer_idx": {
+          "minimum": 0,
+          "title": "Layer Idx",
+          "type": "integer"
+        },
+        "h_pre_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "H Pre 3D",
+          "type": "array"
+        },
+        "delta_attn_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Delta Attn 3D",
+          "type": "array"
+        },
+        "h_after_attn_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "H After Attn 3D",
+          "type": "array"
+        },
+        "delta_ffn_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Delta Ffn 3D",
+          "type": "array"
+        },
+        "h_after_ffn_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "H After Ffn 3D",
+          "type": "array"
+        },
+        "delta_ple_3d": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delta Ple 3D"
+        },
+        "h_out_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "H Out 3D",
+          "type": "array"
+        },
+        "moe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoELayerProjection3D"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "layer_idx",
+        "h_pre_3d",
+        "delta_attn_3d",
+        "h_after_attn_3d",
+        "delta_ffn_3d",
+        "h_after_ffn_3d",
+        "h_out_3d"
+      ],
+      "title": "LayerProjection3D",
+      "type": "object"
+    },
+    "LayerTrace": {
+      "additionalProperties": false,
+      "properties": {
+        "layer_idx": {
+          "minimum": 0,
+          "title": "Layer Idx",
+          "type": "integer"
+        },
+        "attn_type": {
+          "enum": [
+            "deltanet",
+            "qsa",
+            "standard"
+          ],
+          "title": "Attn Type",
+          "type": "string"
+        },
+        "raw_norm": {
+          "minimum": 0.0,
+          "title": "Raw Norm",
+          "type": "number"
+        },
+        "h_pre_norm": {
+          "minimum": 0.0,
+          "title": "H Pre Norm",
+          "type": "number"
+        },
+        "h_after_attn_norm": {
+          "minimum": 0.0,
+          "title": "H After Attn Norm",
+          "type": "number"
+        },
+        "h_after_ffn_norm": {
+          "minimum": 0.0,
+          "title": "H After Ffn Norm",
+          "type": "number"
+        },
+        "delta_attn_norm": {
+          "minimum": 0.0,
+          "title": "Delta Attn Norm",
+          "type": "number"
+        },
+        "delta_ffn_norm": {
+          "minimum": 0.0,
+          "title": "Delta Ffn Norm",
+          "type": "number"
+        },
+        "delta_ple_norm": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delta Ple Norm"
+        },
+        "has_ple": {
+          "default": false,
+          "title": "Has Ple",
+          "type": "boolean"
+        },
+        "cosine_to_final": {
+          "maximum": 1.0001,
+          "minimum": -1.0001,
+          "title": "Cosine To Final",
+          "type": "number"
+        },
+        "logit_lens": {
+          "$ref": "#/$defs/LogitLensSnapshot"
+        },
+        "moe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoELayerMetrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "layer_idx",
+        "attn_type",
+        "raw_norm",
+        "h_pre_norm",
+        "h_after_attn_norm",
+        "h_after_ffn_norm",
+        "delta_attn_norm",
+        "delta_ffn_norm",
+        "cosine_to_final",
+        "logit_lens"
+      ],
+      "title": "LayerTrace",
+      "type": "object"
+    },
+    "LogitLensEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "title": "Token",
+          "type": "string"
+        },
+        "token_id": {
+          "minimum": 0,
+          "title": "Token Id",
+          "type": "integer"
+        },
+        "prob": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Prob",
+          "type": "number"
+        },
+        "logit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logit"
+        }
+      },
+      "required": [
+        "token",
+        "token_id",
+        "prob"
+      ],
+      "title": "LogitLensEntry",
+      "type": "object"
+    },
+    "LogitLensSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "top_k": {
+          "items": {
+            "$ref": "#/$defs/LogitLensEntry"
+          },
+          "title": "Top K",
+          "type": "array"
+        },
+        "entropy": {
+          "minimum": 0.0,
+          "title": "Entropy",
+          "type": "number"
+        }
+      },
+      "required": [
+        "top_k",
+        "entropy"
+      ],
+      "title": "LogitLensSnapshot",
+      "type": "object"
+    },
+    "MoEConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "num_routed_experts": {
+          "minimum": 1,
+          "title": "Num Routed Experts",
+          "type": "integer"
+        },
+        "num_experts_per_tok": {
+          "minimum": 1,
+          "title": "Num Experts Per Tok",
+          "type": "integer"
+        },
+        "num_shared_experts": {
+          "minimum": 0,
+          "title": "Num Shared Experts",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "num_routed_experts",
+        "num_experts_per_tok",
+        "num_shared_experts"
+      ],
+      "title": "MoEConfig",
+      "type": "object"
+    },
+    "MoELayerMetrics": {
+      "additionalProperties": false,
+      "properties": {
+        "top_experts": {
+          "items": {
+            "$ref": "#/$defs/ExpertWeight"
+          },
+          "title": "Top Experts",
+          "type": "array"
+        },
+        "shared_ratio": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Shared Ratio",
+          "type": "number"
+        },
+        "shared_norm": {
+          "minimum": 0.0,
+          "title": "Shared Norm",
+          "type": "number"
+        },
+        "routed_norm": {
+          "minimum": 0.0,
+          "title": "Routed Norm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "top_experts",
+        "shared_ratio",
+        "shared_norm",
+        "routed_norm"
+      ],
+      "title": "MoELayerMetrics",
+      "type": "object"
+    },
+    "MoELayerProjection3D": {
+      "additionalProperties": false,
+      "properties": {
+        "shared_delta_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Shared Delta 3D",
+          "type": "array"
+        },
+        "routed_delta_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Routed Delta 3D",
+          "type": "array"
+        }
+      },
+      "required": [
+        "shared_delta_3d",
+        "routed_delta_3d"
+      ],
+      "title": "MoELayerProjection3D",
+      "type": "object"
+    },
+    "ModelMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "is_mock": {
+          "default": true,
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "hidden_size": {
+          "minimum": 3,
+          "title": "Hidden Size",
+          "type": "integer"
+        },
+        "num_layers": {
+          "minimum": 1,
+          "title": "Num Layers",
+          "type": "integer"
+        },
+        "vocab_size": {
+          "minimum": 1,
+          "title": "Vocab Size",
+          "type": "integer"
+        },
+        "attention_pattern": {
+          "items": {
+            "enum": [
+              "deltanet",
+              "qsa",
+              "standard"
+            ],
+            "type": "string"
+          },
+          "title": "Attention Pattern",
+          "type": "array"
+        },
+        "is_moe": {
+          "default": false,
+          "title": "Is Moe",
+          "type": "boolean"
+        },
+        "moe_config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoEConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "has_ple": {
+          "default": false,
+          "title": "Has Ple",
+          "type": "boolean"
+        },
+        "ple_layers": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Ple Layers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "family",
+        "hidden_size",
+        "num_layers",
+        "vocab_size",
+        "attention_pattern"
+      ],
+      "title": "ModelMetadata",
+      "type": "object"
+    },
+    "ProjectionMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "semantic_target",
+            "global_pca",
+            "layer_pca"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "normalization": {
+          "enum": [
+            "unit_sphere",
+            "rms_norm",
+            "none"
+          ],
+          "title": "Normalization",
+          "type": "string"
+        },
+        "axis_labels": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Axis Labels",
+          "type": "array"
+        },
+        "explained_variance_ratio": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Explained Variance Ratio"
+        },
+        "orthonormality_error": {
+          "minimum": 0.0,
+          "title": "Orthonormality Error",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mode",
+        "normalization",
+        "axis_labels",
+        "orthonormality_error"
+      ],
+      "title": "ProjectionMetadata",
+      "type": "object"
+    },
+    "TokenProjectionView": {
+      "additionalProperties": false,
+      "properties": {
+        "metadata": {
+          "$ref": "#/$defs/ProjectionMetadata"
+        },
+        "h0_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "H0 3D",
+          "type": "array"
+        },
+        "final_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Final 3D",
+          "type": "array"
+        },
+        "anchors": {
+          "items": {
+            "$ref": "#/$defs/CandidateAnchor"
+          },
+          "title": "Anchors",
+          "type": "array"
+        },
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/LayerProjection3D"
+          },
+          "title": "Layers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "metadata",
+        "h0_3d",
+        "final_3d",
+        "anchors",
+        "layers"
+      ],
+      "title": "TokenProjectionView",
+      "type": "object"
+    },
+    "TokenRef": {
+      "additionalProperties": false,
+      "properties": {
+        "token_id": {
+          "minimum": 0,
+          "title": "Token Id",
+          "type": "integer"
+        },
+        "token": {
+          "title": "Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token_id",
+        "token"
+      ],
+      "title": "TokenRef",
+      "type": "object"
+    },
+    "TokenTrace": {
+      "additionalProperties": false,
+      "properties": {
+        "step_index": {
+          "minimum": 0,
+          "title": "Step Index",
+          "type": "integer"
+        },
+        "input_token": {
+          "$ref": "#/$defs/TokenRef"
+        },
+        "output_token": {
+          "$ref": "#/$defs/TokenRef"
+        },
+        "output_prob": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Output Prob",
+          "type": "number"
+        },
+        "embedding": {
+          "$ref": "#/$defs/EmbeddingNode"
+        },
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/LayerTrace"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "projections": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TokenProjectionView"
+          },
+          "propertyNames": {
+            "enum": [
+              "semantic_target",
+              "global_pca",
+              "layer_pca"
+            ]
+          },
+          "title": "Projections",
+          "type": "object"
+        }
+      },
+      "required": [
+        "step_index",
+        "input_token",
+        "output_token",
+        "output_prob",
+        "embedding",
+        "layers",
+        "projections"
+      ],
+      "title": "TokenTrace",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "trace_id": {
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "model": {
+      "$ref": "#/$defs/ModelMetadata"
+    },
+    "prompt": {
+      "title": "Prompt",
+      "type": "string"
+    },
+    "prompt_tokens": {
+      "items": {
+        "$ref": "#/$defs/TokenRef"
+      },
+      "title": "Prompt Tokens",
+      "type": "array"
+    },
+    "generated_text": {
+      "title": "Generated Text",
+      "type": "string"
+    },
+    "normalization": {
+      "enum": [
+        "unit_sphere",
+        "rms_norm",
+        "none"
+      ],
+      "title": "Normalization",
+      "type": "string"
+    },
+    "default_projection": {
+      "default": "semantic_target",
+      "enum": [
+        "semantic_target",
+        "global_pca",
+        "layer_pca"
+      ],
+      "title": "Default Projection",
+      "type": "string"
+    },
+    "available_projections": {
+      "items": {
+        "enum": [
+          "semantic_target",
+          "global_pca",
+          "layer_pca"
+        ],
+        "type": "string"
+      },
+      "title": "Available Projections",
+      "type": "array"
+    },
+    "global_projections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ProjectionMetadata"
+      },
+      "propertyNames": {
+        "enum": [
+          "semantic_target",
+          "global_pca",
+          "layer_pca"
+        ]
+      },
+      "title": "Global Projections",
+      "type": "object"
+    },
+    "tokens": {
+      "items": {
+        "$ref": "#/$defs/TokenTrace"
+      },
+      "title": "Tokens",
+      "type": "array"
+    }
+  },
+  "required": [
+    "trace_id",
+    "created_at",
+    "model",
+    "prompt",
+    "prompt_tokens",
+    "generated_text",
+    "normalization",
+    "tokens"
+  ],
+  "title": "TraceDocument",
+  "type": "object"
+}
