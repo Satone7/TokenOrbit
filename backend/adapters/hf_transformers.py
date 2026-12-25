@@ -73,7 +73,7 @@ def resolve_dtype(dtype: str = "auto", device: torch.device | None = None) -> to
         if dev.type == "cuda":
             return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         if dev.type == "mps":
-            return torch.float16
+            return torch.bfloat16
         return torch.float32
     mapping = {
         "float32": torch.float32,
@@ -614,21 +614,41 @@ class HFTransformersAdapter(BaseModelAdapter):
             self.device = resolve_device(device)
             self.dtype = resolve_dtype(dtype, self.device)
 
-            self.tokenizer = AutoTokenizer.from_pretrained(
-                model_id, trust_remote_code=trust_remote_code
-            )
+            self.tokenizer = None
+            # Try local cache first (instant offline load, avoids slow Hub retry timeouts)
+            try:
+                self.tokenizer = AutoTokenizer.from_pretrained(
+                    model_id,
+                    trust_remote_code=trust_remote_code,
+                    local_files_only=True,
+                )
+            except Exception:
+                self.tokenizer = AutoTokenizer.from_pretrained(
+                    model_id,
+                    trust_remote_code=trust_remote_code,
+                )
+
+            import transformers
+
             load_kwargs: dict[str, Any] = {
                 "trust_remote_code": trust_remote_code,
                 "low_cpu_mem_usage": True,
             }
-            # Support transformers v5 (`dtype=`) and v4 (`torch_dtype=`) cleanly
-            from_pretrained_sig = inspect.signature(AutoModelForCausalLM.from_pretrained)
-            if "dtype" in from_pretrained_sig.parameters:
+            # transformers v5+ uses `dtype=`; v4 uses `torch_dtype=`
+            major_ver = int(str(transformers.__version__).split(".", 1)[0])
+            if major_ver >= 5:
                 load_kwargs["dtype"] = self.dtype
             else:
                 load_kwargs["torch_dtype"] = self.dtype
 
-            self.model = AutoModelForCausalLM.from_pretrained(model_id, **load_kwargs)
+            try:
+                self.model = AutoModelForCausalLM.from_pretrained(
+                    model_id, local_files_only=True, **load_kwargs
+                )
+            except Exception:
+                self.model = AutoModelForCausalLM.from_pretrained(
+                    model_id, **load_kwargs
+                )
             self.model.to(self.device)
 
         self.model.eval()
@@ -845,12 +865,12 @@ class HFTransformersAdapter(BaseModelAdapter):
 
             log_probs = F.log_softmax(logits, dim=-1)
             probs = log_probs.exp()
+            # Clamp log_probs before multiplying so 0 * (-inf) never produces NaN on MPS/CUDA
+            safe_log_probs = log_probs.clamp_min(-1e6)
             zero = torch.zeros_like(probs)
             entropies = (
-                -torch.where(probs > 0, probs * log_probs, zero)
-                .sum(dim=-1)
-                .clamp_min(0.0)
-            )
+                -torch.where(probs > 0, probs * safe_log_probs, zero).sum(dim=-1)
+            ).clamp_min(0.0)
 
             vocab_dim = probs.shape[-1]
             k_lens = min(top_k_logit_lens, vocab_dim)
@@ -883,7 +903,7 @@ class HFTransformersAdapter(BaseModelAdapter):
                 snapshots.append(
                     LogitLensSnapshot(
                         top_k=entries,
-                        entropy=float(entropies_cpu[row_idx]),
+                        entropy=float(max(0.0, entropies_cpu[row_idx])) + 0.0,
                     )
                 )
 
@@ -954,7 +974,9 @@ class HFTransformersAdapter(BaseModelAdapter):
         kwargs: dict[str, Any] = {}
         if self._accepts_kwargs or "attention_mask" in self._fwd_params:
             kwargs["attention_mask"] = attention_mask
-        if self._accepts_kwargs or "past_key_values" in self._fwd_params:
+        if "cache" in self._fwd_params:
+            kwargs["cache"] = past_key_values
+        elif self._accepts_kwargs or "past_key_values" in self._fwd_params:
             kwargs["past_key_values"] = past_key_values
         if self._accepts_kwargs or "use_cache" in self._fwd_params:
             kwargs["use_cache"] = True
@@ -1142,7 +1164,10 @@ class HFTransformersAdapter(BaseModelAdapter):
                         attention_mask=attn_mask,
                         past_key_values=past_key_values,
                     )
-                    past_key_values = getattr(outputs, "past_key_values", None)
+                    past_key_values = (
+                        getattr(outputs, "cache", None)
+                        or getattr(outputs, "past_key_values", None)
+                    )
                     last_logits = outputs.logits[0, -1, :]
 
                     next_tid = self._sample_next_token(

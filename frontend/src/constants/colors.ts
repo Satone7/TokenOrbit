@@ -38,6 +38,11 @@ export const SAMPLE_PRESETS = [
     label: "Qwen4-35B-A3B Mock (40L · 12 tok)",
     url: "/samples/qwen4-35b-mock.json",
   },
+  {
+    id: "real-qwen-smoke",
+    label: "Qwen2.5-0.5B-Instruct (Real PyTorch)",
+    url: "/samples/real-qwen-smoke.json",
+  },
 ] as const;
 
 export type PlaybackSpeed = 0.5 | 1 | 2 | 4;

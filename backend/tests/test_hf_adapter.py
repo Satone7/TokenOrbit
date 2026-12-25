@@ -539,6 +539,12 @@ def test_hf_adapter_dense_qwen_conservation_logit_lens_and_zero_hooks(
     step0 = raw_trace.tokens[0]
     assert step0.layer_logit_lens is not None
     last_lens = step0.layer_logit_lens[-1]
+    expected_entropy = float(
+        -(native_probs * torch.log(native_probs.clamp_min(1e-38))).sum().item()
+    )
+    assert abs(last_lens.entropy - expected_entropy) < 1e-4
+    if not tie_word_embeddings:
+        assert last_lens.entropy > 0.5  # Guards against entropy clamp precedence bugs
     assert last_lens.top_k[0].token_id == int(torch.argmax(native_logits).item())
     for entry in last_lens.top_k:
         assert entry.logit is not None
