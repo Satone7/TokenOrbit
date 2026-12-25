@@ -1,12 +1,15 @@
 [project]
 name = "tokenorbit-backend"
 version = "0.1.0"
-description = "TokenOrbit backend: 3D linear residual stream projection, Logit Lens, model adapters, and FastAPI service"
+description = "TokenOrbit backend: 3D linear residual stream projection, Logit Lens, PyTorch/HF hooks, model adapters, and FastAPI streaming service"
 requires-python = ">=3.11"
 dependencies = [
+    "accelerate>=1.0.0",
     "fastapi>=0.115.0",
     "numpy>=1.26.0",
     "pydantic>=2.7.0",
+    "torch>=2.4.0",
+    "transformers>=4.46.0",
     "uvicorn[standard]>=0.32.0",
 ]
 
@@ -18,6 +21,7 @@ dev = [
 
 [project.scripts]
 tokenorbit-mock = "adapters.cli:main"
+tokenorbit-trace = "adapters.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25.0"]

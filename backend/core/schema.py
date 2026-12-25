@@ -278,7 +278,13 @@ class RawLayerTrace:
 
 @dataclass
 class RawTokenTrace:
-    """High-dimensional residual trajectory for a single decoded token."""
+    """High-dimensional residual trajectory for a single decoded token.
+
+    For real large-vocabulary models (e.g. 152k vocab Qwen), adapters may precompute
+    `embedding_logit_lens`, `layer_logit_lens`, and `top_candidates` directly in PyTorch
+    via a single batched `(L+1, d) @ lm_head.T` matmul to avoid materializing the full
+    `(V, d)` unembedding matrix in float64 NumPy.
+    """
 
     step_index: int
     input_token: TokenRef
@@ -287,6 +293,9 @@ class RawTokenTrace:
     input_embedding: np.ndarray  # shape: (d,)
     layers: list[RawLayerTrace]
     output_prob: float | None = None
+    embedding_logit_lens: LogitLensSnapshot | None = None
+    layer_logit_lens: list[LogitLensSnapshot] | None = None
+    top_candidates: list[tuple[TokenRef, np.ndarray, float]] | None = None
 
     def all_states(self) -> np.ndarray:
         """Collect all residual states (h_0 and per-layer sub-states) as (N, d)."""
@@ -309,8 +318,8 @@ class RawSequenceTrace:
     prompt_tokens: list[TokenRef]
     generated_text: str
     tokens: list[RawTokenTrace]
-    vocab_tokens: list[TokenRef]
-    unembedding_matrix: np.ndarray  # shape: (V, d)
+    vocab_tokens: list[TokenRef] | None = None
+    unembedding_matrix: np.ndarray | None = None  # shape: (V, d); optional when precomputed
     final_norm_weight: np.ndarray | None = None  # shape: (d,)
     logit_temperature: float = 1.0
     created_at: str | None = field(default=None)

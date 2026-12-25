@@ -46,7 +46,11 @@ from .schema import (
     TraceDocument,
     Vec3,
 )
-from .trace_builder import build_trace_document
+from .trace_builder import (
+    StreamingTraceAssembler,
+    build_token_trace,
+    build_trace_document,
+)
 
 __all__ = [
     "AnchorRole",
@@ -75,11 +79,13 @@ __all__ = [
     "RawSequenceTrace",
     "RawTokenTrace",
     "SemanticTargetProjector",
+    "StreamingTraceAssembler",
     "TokenProjectionView",
     "TokenRef",
     "TokenTrace",
     "TraceDocument",
     "Vec3",
+    "build_token_trace",
     "build_trace_document",
     "cosine_similarity",
     "decompose_normalized_moe_deltas",

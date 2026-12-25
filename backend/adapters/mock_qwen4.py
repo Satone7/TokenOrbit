@@ -370,7 +370,10 @@ class MockQwen4Adapter(BaseModelAdapter):
         *,
         num_tokens: int = 12,
         seed: int = 42,
+        temperature: float = 0.0,
+        top_p: float = 0.95,
     ) -> RawSequenceTrace:
+        del temperature, top_p
         if num_tokens < 1:
             raise ValueError("num_tokens must be >= 1")
 
@@ -716,7 +719,10 @@ class MockDenseAdapter(BaseModelAdapter):
         *,
         num_tokens: int = 4,
         seed: int = 7,
+        temperature: float = 0.0,
+        top_p: float = 0.95,
     ) -> RawSequenceTrace:
+        del temperature, top_p
         rng = np.random.default_rng(seed)
         dim = self._hidden_size
         vocab = _SyntheticVocabulary(dim=dim, seed=seed + 19)
