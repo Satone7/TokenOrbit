@@ -18,4 +18,26 @@ export default defineConfig({
       allow: [path.resolve(__dirname, "..")],
     },
   },
+  build: {
+    chunkSizeWarningLimit: 750,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("three-stdlib")) return "three-stdlib";
+          if (id.includes("/three/")) return "three";
+          if (id.includes("@react-three")) return "react-three";
+          if (
+            id.includes("/react/") ||
+            id.includes("/react-dom/") ||
+            id.includes("/scheduler/")
+          ) {
+            return "react";
+          }
+          if (id.includes("lucide-react")) return "ui-icons";
+          return undefined;
+        },
+      },
+    },
+  },
 });

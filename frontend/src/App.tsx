@@ -1,113 +1,457 @@
-import { OrbitControls } from "@react-three/drei";
-import { Canvas } from "@react-three/fiber";
-import { useEffect, useState } from "react";
+import { AlertTriangle, FileJson, X } from "lucide-react";
 import {
-  TRACE_SCHEMA_VERSION,
-  type ProjectionMode,
-  type TraceDocument,
-} from "@shared/schema";
-
-const SAMPLE_URL = "/samples/qwen4-35b-mock.json";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
+import type { ProjectionMode, TraceDocument } from "@shared/schema";
+import { BottomTimelineBar } from "./components/BottomTimelineBar";
+import { LeftControlPanel } from "./components/LeftControlPanel";
+import { LiveDecodeModal } from "./components/LiveDecodeModal";
+import { RightInspectorPanel } from "./components/RightInspectorPanel";
+import { ResidualSceneCanvas } from "./components/Scene3D/ResidualSceneCanvas";
+import { TopTokenStrip } from "./components/TopTokenStrip";
+import { SAMPLE_PRESETS, type PlaybackSpeed } from "./constants/colors";
+import {
+  DEFAULT_VISIBILITY,
+  type LayerVisibilityState,
+} from "./types/visualizer";
+import {
+  buildTimelineSteps,
+  getStepIndexForLayer,
+  validateTraceDocument,
+} from "./utils/traceTimeline";
 
 export function App() {
   const [trace, setTrace] = useState<TraceDocument | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [projection, setProjection] = useState<ProjectionMode>("semantic_target");
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedSampleId, setSelectedSampleId] = useState<string>(
+    SAMPLE_PRESETS[0].id
+  );
+  const [customFileName, setCustomFileName] = useState<string | null>(null);
+
+  const [activeTokenIndex, setActiveTokenIndex] = useState(0);
+  const [projectionMode, setProjectionMode] =
+    useState<ProjectionMode>("semantic_target");
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [hoveredStepIndex, setHoveredStepIndex] = useState<number | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speed, setSpeed] = useState<PlaybackSpeed>(1);
+  const [progressiveMode, setProgressiveMode] = useState(false);
+  const [visibility, setVisibility] =
+    useState<LayerVisibilityState>(DEFAULT_VISIBILITY);
+
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [liveModalOpen, setLiveModalOpen] = useState(false);
+  const [cameraResetCounter, setCameraResetCounter] = useState(0);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const dragDepthRef = useRef(0);
+
+  const applyTraceDocument = useCallback(
+    (doc: TraceDocument, customName: string | null) => {
+      setTrace(doc);
+      setCustomFileName(customName);
+      setErrorMsg(null);
+      setIsPlaying(false);
+      setHoveredStepIndex(null);
+      const initialProj = doc.available_projections.includes(
+        doc.default_projection
+      )
+        ? doc.default_projection
+        : doc.available_projections[0] ?? "semantic_target";
+      setProjectionMode(initialProj);
+      setActiveTokenIndex(0);
+      const initialSteps = buildTimelineSteps(doc.tokens[0], initialProj);
+      setActiveStepIndex(Math.max(0, initialSteps.length - 1));
+    },
+    []
+  );
+
+  // Load sample preset by ID
+  const loadSamplePreset = useCallback(
+    async (sampleId: string) => {
+      const preset =
+        SAMPLE_PRESETS.find((s) => s.id === sampleId) ?? SAMPLE_PRESETS[0];
+      setLoading(true);
+      setErrorMsg(null);
+      setSelectedSampleId(preset.id);
+      try {
+        const res = await fetch(preset.url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} 加载 ${preset.url} 失败`);
+        }
+        const json: unknown = await res.json();
+        const checked = validateTraceDocument(json);
+        if (!checked.ok) {
+          throw new Error(checked.error);
+        }
+        applyTraceDocument(checked.doc, null);
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyTraceDocument]
+  );
 
   useEffect(() => {
-    let active = true;
-    fetch(SAMPLE_URL)
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} while loading ${SAMPLE_URL}`);
+    void loadSamplePreset(SAMPLE_PRESETS[0].id);
+  }, [loadSamplePreset]);
+
+  // Handle uploaded or dragged Trace JSON file
+  const handleLoadLocalFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          setErrorMsg(`文件 "${file.name}" 不是合法的 JSON 格式。`);
+          return;
         }
-        return res.json() as Promise<TraceDocument>;
-      })
-      .then((doc) => {
-        if (active) {
-          setTrace(doc);
-          setProjection(doc.default_projection);
+        const checked = validateTraceDocument(parsed);
+        if (!checked.ok) {
+          setErrorMsg(`Trace 校验失败 (${file.name})：${checked.error}`);
+          return;
         }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      });
-    return () => {
-      active = false;
-    };
+        applyTraceDocument(checked.doc, file.name);
+      } catch (err: unknown) {
+        setErrorMsg(
+          `读取文件失败：${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    },
+    [applyTraceDocument]
+  );
+
+  const activeToken = useMemo(() => {
+    if (!trace) return null;
+    return trace.tokens[activeTokenIndex] ?? trace.tokens[0] ?? null;
+  }, [trace, activeTokenIndex]);
+
+  const timelineSteps = useMemo(() => {
+    if (!activeToken) return [];
+    return buildTimelineSteps(activeToken, projectionMode);
+  }, [activeToken, projectionMode]);
+
+  const clampedStepIndex = Math.min(
+    activeStepIndex,
+    Math.max(timelineSteps.length - 1, 0)
+  );
+  const activeStep = timelineSteps[clampedStepIndex] ?? null;
+
+  // Token switch handler (preserves full/end step or current relative step cleanly)
+  const handleSelectToken = useCallback(
+    (nextIndex: number) => {
+      if (!trace) return;
+      const bounded = Math.max(0, Math.min(trace.tokens.length - 1, nextIndex));
+      setActiveTokenIndex(bounded);
+      setIsPlaying(false);
+      setHoveredStepIndex(null);
+      const nextSteps = buildTimelineSteps(
+        trace.tokens[bounded],
+        projectionMode
+      );
+      setActiveStepIndex((prev) =>
+        Math.min(prev, Math.max(0, nextSteps.length - 1))
+      );
+    },
+    [trace, projectionMode]
+  );
+
+  const handleStepDelta = useCallback(
+    (delta: number) => {
+      setIsPlaying(false);
+      setActiveStepIndex((prev) =>
+        Math.max(0, Math.min(Math.max(timelineSteps.length - 1, 0), prev + delta))
+      );
+    },
+    [timelineSteps.length]
+  );
+
+  const handleTogglePlay = useCallback(() => {
+    setIsPlaying((prev) => {
+      if (!prev) {
+        // When starting playback from the very end, auto-switch to progressive & rewind to h0
+        setProgressiveMode(true);
+        setActiveStepIndex((curr) =>
+          curr >= timelineSteps.length - 1 ? 0 : curr
+        );
+      }
+      return !prev;
+    });
+  }, [timelineSteps.length]);
+
+  const handleSelectLayer = useCallback(
+    (layerIdx: number) => {
+      setIsPlaying(false);
+      setActiveStepIndex(getStepIndexForLayer(timelineSteps, layerIdx));
+    },
+    [timelineSteps]
+  );
+
+  const handleToggleVisibility = useCallback(
+    (key: keyof LayerVisibilityState) => {
+      setVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
+    },
+    []
+  );
+
+  const handleResetCamera = useCallback(() => {
+    setCameraResetCounter((c) => c + 1);
   }, []);
 
-  return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6 flex flex-col gap-6">
-      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800 pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-cyan-300">
-            TokenOrbit
-          </h1>
-          <p className="text-sm text-slate-400">
-            Phase 1 Scaffold — 3D Residual Stream Visualizer (Schema v
-            {TRACE_SCHEMA_VERSION})
-          </p>
-        </div>
-        {trace && (
-          <div className="text-xs font-mono text-slate-300 bg-slate-900 border border-slate-800 rounded px-3 py-1.5">
-            {trace.model.name} · {trace.model.num_layers}L · d=
-            {trace.model.hidden_size} · {trace.tokens.length} tokens · mode=
-            {projection}
-          </div>
-        )}
-      </header>
+  // Playback timer
+  useEffect(() => {
+    if (!isPlaying || timelineSteps.length <= 1) return;
+    const intervalMs = Math.max(45, Math.round(280 / speed));
+    const timer = window.setInterval(() => {
+      setActiveStepIndex((prev) => {
+        if (prev >= timelineSteps.length - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, speed, timelineSteps.length]);
 
-      {error && (
-        <div className="rounded border border-rose-700 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
-          Failed to load sample trace: {error}
+  // Global keyboard shortcuts: Space, ArrowLeft/Right, [/], R
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        handleStepDelta(1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        handleStepDelta(-1);
+      } else if (e.key === "[") {
+        e.preventDefault();
+        handleSelectToken(activeTokenIndex - 1);
+      } else if (e.key === "]") {
+        e.preventDefault();
+        handleSelectToken(activeTokenIndex + 1);
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        handleResetCamera();
+      } else if (e.key === "Escape" && liveModalOpen) {
+        setLiveModalOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    activeTokenIndex,
+    handleResetCamera,
+    handleSelectToken,
+    handleStepDelta,
+    handleTogglePlay,
+    liveModalOpen,
+  ]);
+
+  // Full-window drag & drop handlers
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    if (e.dataTransfer.types.includes("Files")) {
+      setIsDraggingFile(true);
+    }
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleLoadLocalFile(file);
+    }
+  };
+
+  if (loading && !trace) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#060913] font-mono text-sm text-cyan-300">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-cyan-500/30 border-t-cyan-400" />
+        <div>Loading TokenOrbit Residual Stream...</div>
+      </div>
+    );
+  }
+
+  if (!trace || !activeToken || !activeStep) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-[#060913] p-6 text-center">
+        <AlertTriangle className="h-8 w-8 text-rose-400" />
+        <div className="font-mono text-sm text-rose-200">
+          {errorMsg ?? "未能加载任何有效的 Trace 数据。"}
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadSamplePreset(SAMPLE_PRESETS[0].id)}
+          className="rounded-md border border-cyan-500/50 bg-cyan-500/15 px-4 py-2 font-mono text-xs text-cyan-200 hover:bg-cyan-500/25"
+        >
+          重试加载默认样本
+        </button>
+      </div>
+    );
+  }
+
+  const activeProjView = activeToken.projections[projectionMode];
+
+  return (
+    <div
+      className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#060913] text-slate-100 select-none"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Top Token Strip */}
+      <TopTokenStrip
+        trace={trace}
+        activeTokenIndex={activeTokenIndex}
+        selectedSampleId={selectedSampleId}
+        customFileName={customFileName}
+        onSelectToken={handleSelectToken}
+        onSelectSample={(id) => void loadSamplePreset(id)}
+        onUploadFile={(file) => void handleLoadLocalFile(file)}
+        onOpenLiveDecode={() => setLiveModalOpen(true)}
+      />
+
+      {/* Error Toast */}
+      {errorMsg && (
+        <div className="absolute top-16 left-1/2 z-40 flex max-w-lg -translate-x-1/2 items-center gap-2 rounded-lg border border-rose-500/60 bg-rose-950/92 px-3.5 py-2 text-xs text-rose-100 shadow-2xl backdrop-blur-md">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+          <span className="flex-1">{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="rounded p-0.5 text-rose-300 hover:bg-rose-900/70"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1">
-        <div className="lg:col-span-2 rounded-lg border border-slate-800 bg-slate-900/60 overflow-hidden min-h-[360px]">
-          <Canvas camera={{ position: [2.2, 1.8, 2.2], fov: 45 }}>
-            <color attach="background" args={["#020617"]} />
-            <ambientLight intensity={0.6} />
-            <directionalLight position={[4, 5, 3]} intensity={1.1} />
-            <gridHelper args={[4, 16, "#1e293b", "#0f172a"]} />
-            <axesHelper args={[1.2]} />
-            <mesh>
-              <octahedronGeometry args={[0.25, 0]} />
-              <meshStandardMaterial color="#22d3ee" wireframe />
-            </mesh>
-            <OrbitControls makeDefault />
-          </Canvas>
-        </div>
+      {/* Main 3D Viewport + Floating Left/Right Instrument Panels */}
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        <ResidualSceneCanvas
+          trace={trace}
+          activeTokenIndex={activeTokenIndex}
+          projectionMode={projectionMode}
+          steps={timelineSteps}
+          activeStepIndex={clampedStepIndex}
+          hoveredStepIndex={hoveredStepIndex}
+          progressiveMode={progressiveMode}
+          visibility={visibility}
+          resetCounter={cameraResetCounter}
+          onResetCamera={handleResetCamera}
+          onSelectStep={(idx) => {
+            setIsPlaying(false);
+            setActiveStepIndex(idx);
+          }}
+          onHoverStep={setHoveredStepIndex}
+          onSelectToken={handleSelectToken}
+        />
 
-        <aside className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 flex flex-col gap-3 text-sm">
-          <h2 className="font-medium text-slate-200">Trace Payload Status</h2>
-          {trace ? (
-            <dl className="grid grid-cols-2 gap-y-2 text-xs font-mono text-slate-300">
-              <dt className="text-slate-500">Trace ID</dt>
-              <dd className="truncate">{trace.trace_id}</dd>
-              <dt className="text-slate-500">Architecture</dt>
-              <dd>{trace.model.family}</dd>
-              <dt className="text-slate-500">MoE</dt>
-              <dd>
-                {trace.model.moe_config
-                  ? `${trace.model.moe_config.num_routed_experts}E top-${trace.model.moe_config.num_experts_per_tok} + ${trace.model.moe_config.num_shared_experts}S`
-                  : "Dense"}
-              </dd>
-              <dt className="text-slate-500">PLE Layers</dt>
-              <dd>{trace.model.ple_layers.join(", ") || "None"}</dd>
-              <dt className="text-slate-500">Normalization</dt>
-              <dd>{trace.normalization}</dd>
-              <dt className="text-slate-500">Projections</dt>
-              <dd>{trace.available_projections.join(", ")}</dd>
-            </dl>
-          ) : (
-            <p className="text-xs text-slate-400">Loading sample trace...</p>
-          )}
-        </aside>
-      </section>
-    </main>
+        <LeftControlPanel
+          trace={trace}
+          projectionMode={projectionMode}
+          projectionMetadata={activeProjView.metadata}
+          visibility={visibility}
+          collapsed={leftCollapsed}
+          onToggleCollapse={() => setLeftCollapsed((c) => !c)}
+          onChangeProjection={(mode) => {
+            setProjectionMode(mode);
+            setHoveredStepIndex(null);
+          }}
+          onToggleVisibility={handleToggleVisibility}
+        />
+
+        <RightInspectorPanel
+          trace={trace}
+          token={activeToken}
+          activeStep={activeStep}
+          collapsed={rightCollapsed}
+          onToggleCollapse={() => setRightCollapsed((c) => !c)}
+          onSelectLayer={handleSelectLayer}
+        />
+      </main>
+
+      {/* Bottom Dual-Layer Playback Timeline */}
+      <BottomTimelineBar
+        trace={trace}
+        steps={timelineSteps}
+        activeStepIndex={clampedStepIndex}
+        isPlaying={isPlaying}
+        speed={speed}
+        progressiveMode={progressiveMode}
+        onChangeStep={(idx) => {
+          setIsPlaying(false);
+          setActiveStepIndex(idx);
+        }}
+        onStepDelta={handleStepDelta}
+        onTogglePlay={handleTogglePlay}
+        onChangeSpeed={setSpeed}
+        onToggleProgressive={() => setProgressiveMode((p) => !p)}
+      />
+
+      {/* Full-Window Drag-and-Drop Overlay */}
+      {isDraggingFile && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-cyan-400/75 bg-[#0b101d]/95 px-10 py-8 shadow-[0_0_40px_rgba(56,189,248,0.25)]">
+            <FileJson className="h-10 w-10 text-cyan-400" />
+            <div className="text-base font-medium text-cyan-100">
+              释放文件以加载 TokenOrbit Trace JSON
+            </div>
+            <div className="font-mono text-xs text-slate-400">
+              支持 Schema v1.0.0（Qwen4 Hybrid MoE+PLE 及标准 Dense 模型）
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reserved Live Decode Modal */}
+      <LiveDecodeModal
+        open={liveModalOpen}
+        onClose={() => setLiveModalOpen(false)}
+      />
+    </div>
   );
 }
