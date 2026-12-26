@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "./controls.css";
+@import "./workspace.css";
+@import "./stage.css";
 
 @layer base {
   html,
@@ -11,6 +14,8 @@
     color: #e2e8f0;
     font-family:
       "Inter",
+      "PingFang SC",
+      "Microsoft YaHei",
       -apple-system,
       BlinkMacSystemFont,
       "Segoe UI",
@@ -36,52 +41,4 @@
 
 .instrument-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(56, 189, 248, 0.65);
-}
-
-/* Precision oscilloscope range input */
-input[type="range"].oscilloscope-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type="range"].oscilloscope-slider::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 9999px;
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-}
-
-input[type="range"].oscilloscope-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border-radius: 9999px;
-  background: #38bdf8;
-  border: 2px solid #e0f2fe;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
-  transition: transform 0.12s ease;
-}
-
-input[type="range"].oscilloscope-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.18);
-}
-
-input[type="range"].oscilloscope-slider::-moz-range-track {
-  height: 6px;
-  border-radius: 9999px;
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-}
-
-input[type="range"].oscilloscope-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #38bdf8;
-  border: 2px solid #e0f2fe;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
 }

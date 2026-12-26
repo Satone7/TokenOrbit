@@ -1,3 +1,4 @@
+import type { ErrorKey } from "../i18n/messages";
 import type {
   ProjectionMode,
   TokenProjectionView,
@@ -37,8 +38,6 @@ export function buildTimelineSteps(
       isPleLayer: false,
       startPos: view.h0_3d,
       endPos: view.h0_3d,
-      label: "h₀ Embedding",
-      shortLabel: "h₀",
     },
   ];
 
@@ -48,13 +47,6 @@ export function buildTimelineSteps(
     if (!proj) continue;
 
     const isQsa = layer.attn_type === "qsa";
-    const attnLabel =
-      layer.attn_type === "deltanet"
-        ? "DeltaNet"
-        : layer.attn_type === "qsa"
-          ? "QSA"
-          : "Attn";
-    const layerTag = `L${String(layer.layer_idx).padStart(2, "0")}`;
 
     steps.push({
       index: steps.length,
@@ -66,8 +58,6 @@ export function buildTimelineSteps(
       startPos: proj.h_pre_3d,
       endPos: proj.h_after_attn_3d,
       delta: proj.delta_attn_3d,
-      label: `${layerTag} · ${attnLabel}`,
-      shortLabel: `${layerTag}·A`,
     });
 
     steps.push({
@@ -80,8 +70,6 @@ export function buildTimelineSteps(
       startPos: proj.h_after_attn_3d,
       endPos: proj.h_after_ffn_3d,
       delta: proj.delta_ffn_3d,
-      label: `${layerTag} · ${layer.moe ? "MoE FFN" : "MLP"}`,
-      shortLabel: `${layerTag}·F`,
     });
 
     if (layer.has_ple && proj.delta_ple_3d !== null) {
@@ -95,8 +83,6 @@ export function buildTimelineSteps(
         startPos: proj.h_after_ffn_3d,
         endPos: proj.h_out_3d,
         delta: proj.delta_ple_3d,
-        label: `${layerTag} · PLE`,
-        shortLabel: `${layerTag}·P`,
       });
     }
   }
@@ -105,10 +91,7 @@ export function buildTimelineSteps(
 }
 
 /** Map a layer index (-1 for h0, 0..L-1 for a layer) to its final timeline step index. */
-export function getStepIndexForLayer(
-  steps: TimelineStep[],
-  layerIdx: number
-): number {
+export function getStepIndexForLayer(steps: TimelineStep[], layerIdx: number): number {
   if (layerIdx < 0) return 0;
   for (let i = steps.length - 1; i >= 0; i--) {
     if (steps[i].layerIdx === layerIdx) {
@@ -124,9 +107,7 @@ export function getStepIndexForSubstep(
   layerIdx: number,
   stage: TimelineStep["stage"]
 ): number {
-  const found = steps.find(
-    (s) => s.layerIdx === layerIdx && s.stage === stage
-  );
+  const found = steps.find((s) => s.layerIdx === layerIdx && s.stage === stage);
   return found ? found.index : getStepIndexForLayer(steps, layerIdx);
 }
 
@@ -156,8 +137,7 @@ export function computeViewScale(view: TokenProjectionView): number {
 
 /** Format token text visibly (showing leading space with subtle middot marker if desired). */
 export function formatTokenDisplay(token: string, showLeadingSpace = false): string {
-  if (token === "\n") return "\\n";
-  if (token === "\t") return "\\t";
+  token = token.replaceAll("\n", "\\n").replaceAll("\t", "\\t").replaceAll("\r", "\\r");
   if (token === " ") return "␣";
   if (showLeadingSpace && token.startsWith(" ")) {
     return `·${token.slice(1)}`;
@@ -177,68 +157,123 @@ export function formatPct(ratio: number, digits = 1): string {
   return `${(ratio * 100).toFixed(digits)}%`;
 }
 
-/** Runtime structural validation for user-uploaded or dropped Trace JSON files. */
+const vector = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+const isToken = (v: TokenTrace["input_token"]) =>
+  typeof v?.token === "string" && Number.isInteger(v.token_id);
+const validState = (s: TokenTrace["embedding"]) =>
+  Number.isFinite(s?.raw_norm) &&
+  Number.isFinite(s.cosine_to_final) &&
+  Number.isFinite(s.logit_lens?.entropy) &&
+  Array.isArray(s.logit_lens.top_k) &&
+  s.logit_lens.top_k.every((e) => isToken(e) && Number.isFinite(e.prob));
+
+/** Check every rendered token and projection, including incremental WebSocket tokens. */
+export function tokenError(
+  tok: TokenTrace,
+  index: number,
+  depth: number,
+  modes: ProjectionMode[]
+): ErrorKey | null {
+  if (
+    tok?.step_index !== index ||
+    !isToken(tok.input_token) ||
+    !isToken(tok.output_token) ||
+    !Number.isFinite(tok.output_prob) ||
+    !validState(tok.embedding) ||
+    !Array.isArray(tok.layers) ||
+    tok.layers.length !== depth ||
+    !tok.layers.every(
+      (l, i) =>
+        l?.layer_idx === i &&
+        validState(l) &&
+        ["deltanet", "qsa", "standard"].includes(l.attn_type) &&
+        Number.isFinite(l.delta_attn_norm) &&
+        Number.isFinite(l.delta_ffn_norm) &&
+        (l.delta_ple_norm == null || Number.isFinite(l.delta_ple_norm)) &&
+        (!l.moe ||
+          (Number.isFinite(l.moe.shared_ratio) &&
+            Number.isFinite(l.moe.shared_norm) &&
+            Number.isFinite(l.moe.routed_norm) &&
+            Array.isArray(l.moe.top_experts) &&
+            l.moe.top_experts.every((e) => Number.isInteger(e?.id) && Number.isFinite(e.weight))))
+    )
+  )
+    return "token";
+  for (const mode of modes) {
+    const view = tok.projections?.[mode];
+    const meta = view?.metadata;
+    if (
+      meta?.mode !== mode ||
+      !vector(view.h0_3d) ||
+      !vector(view.final_3d) ||
+      !Number.isFinite(meta.orthonormality_error) ||
+      !["unit_sphere", "rms_norm", "none"].includes(meta.normalization) ||
+      !Array.isArray(meta.axis_labels) ||
+      meta.axis_labels.length !== 3 ||
+      !meta.axis_labels.every((label) => typeof label === "string") ||
+      (meta.explained_variance_ratio != null && !vector(meta.explained_variance_ratio)) ||
+      !Array.isArray(view.anchors) ||
+      !view.anchors.every(
+        (a) =>
+          isToken(a) &&
+          ["input", "top1", "top2", "candidate"].includes(a.role) &&
+          Number.isFinite(a.prob) &&
+          vector(a.position_3d)
+      ) ||
+      !Array.isArray(view.layers) ||
+      view.layers.length !== depth ||
+      !view.layers.every(
+        (l, i) =>
+          l?.layer_idx === i &&
+          vector(l.h_pre_3d) &&
+          vector(l.h_after_attn_3d) &&
+          vector(l.h_after_ffn_3d) &&
+          vector(l.h_out_3d) &&
+          vector(l.delta_attn_3d) &&
+          vector(l.delta_ffn_3d) &&
+          (!tok.layers[i].has_ple || vector(l.delta_ple_3d)) &&
+          (!l.moe || (vector(l.moe.shared_delta_3d) && vector(l.moe.routed_delta_3d)))
+      )
+    )
+      return "projection";
+  }
+  return null;
+}
+
 export function validateTraceDocument(
   data: unknown
-): { ok: true; doc: TraceDocument } | { ok: false; error: string } {
-  if (typeof data !== "object" || data === null) {
-    return { ok: false, error: "JSON 根节点必须是对象（TraceDocument）。" };
-  }
-  const obj = data as Record<string, unknown>;
-
-  if (obj.schema_version !== "1.0.0") {
-    return {
-      ok: false,
-      error: `不支持的 schema_version: ${String(obj.schema_version ?? "缺失")}（当前支持 "1.0.0"）。`,
-    };
-  }
-  if (typeof obj.model !== "object" || obj.model === null) {
-    return { ok: false, error: "缺少必需的 model 元数据对象。" };
-  }
-  const model = obj.model as Record<string, unknown>;
+): { ok: true; doc: TraceDocument } | { ok: false; error: ErrorKey; index?: number } {
+  const doc = data as TraceDocument;
+  if (doc?.schema_version !== "1.0.0") return { ok: false, error: "schema" };
+  const model = doc.model;
   if (
-    typeof model.name !== "string" ||
-    typeof model.num_layers !== "number" ||
-    typeof model.hidden_size !== "number" ||
-    !Array.isArray(model.attention_pattern)
+    typeof doc.trace_id !== "string" ||
+    typeof model?.name !== "string" ||
+    !Number.isInteger(model.num_layers) ||
+    model.num_layers <= 0 ||
+    !Number.isInteger(model.hidden_size) ||
+    !Array.isArray(model.attention_pattern) ||
+    !Array.isArray(doc.prompt_tokens) ||
+    !doc.prompt_tokens.every(isToken) ||
+    (model.moe_config &&
+      (!Number.isSafeInteger(model.moe_config.num_routed_experts) ||
+        model.moe_config.num_routed_experts < 1 ||
+        !Number.isInteger(model.moe_config.num_shared_experts)))
   ) {
-    return {
-      ok: false,
-      error: "model 字段不完整（需包含 name, num_layers, hidden_size, attention_pattern）。",
-    };
+    return { ok: false, error: "model" };
   }
-  if (!Array.isArray(obj.tokens) || obj.tokens.length === 0) {
-    return { ok: false, error: "tokens 数组不能为空。" };
-  }
-
-  const firstTok = obj.tokens[0] as Record<string, unknown>;
+  if (!Array.isArray(doc.tokens) || !doc.tokens.length) return { ok: false, error: "empty" };
+  const modes = doc.available_projections;
   if (
-    typeof firstTok !== "object" ||
-    firstTok === null ||
-    !Array.isArray(firstTok.layers) ||
-    typeof firstTok.projections !== "object" ||
-    firstTok.projections === null
+    !Array.isArray(modes) ||
+    !modes.includes(doc.default_projection) ||
+    !modes.every((m) => ["semantic_target", "global_pca", "layer_pca"].includes(m))
   ) {
-    return {
-      ok: false,
-      error: "tokens[0] 缺少 layers 或 projections 字段。",
-    };
+    return { ok: false, error: "projection" };
   }
-
-  const projs = firstTok.projections as Record<string, unknown>;
-  const available = Array.isArray(obj.available_projections)
-    ? (obj.available_projections as string[])
-    : Object.keys(projs);
-  if (available.length === 0) {
-    return { ok: false, error: "未找到任何有效的 3D 投影视图（projections）。" };
+  for (const [index, token] of doc.tokens.entries()) {
+    const error = tokenError(token, index, model.num_layers, modes);
+    if (error) return { ok: false, error, index };
   }
-  const defaultProj = String(obj.default_projection ?? available[0]);
-  if (!(defaultProj in projs)) {
-    return {
-      ok: false,
-      error: `default_projection "${defaultProj}" 不存在于 tokens[0].projections 中。`,
-    };
-  }
-
-  return { ok: true, doc: data as TraceDocument };
+  return { ok: true, doc };
 }

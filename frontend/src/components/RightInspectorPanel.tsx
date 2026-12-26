@@ -1,10 +1,12 @@
+import { useI18n } from "../i18n";
 import {
   Activity,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Cpu,
-  Gauge,
-  Sparkles,
+  ChartNoAxesCombined,
+  Info,
 } from "lucide-react";
 import { useState } from "react";
 import type { MoELayerMetrics, TokenTrace, TraceDocument } from "@shared/schema";
@@ -30,224 +32,158 @@ export function RightInspectorPanel({
   onToggleCollapse,
   onSelectLayer,
 }: RightInspectorPanelProps) {
-  if (collapsed) {
+  const { t } = useI18n();
+  if (collapsed)
     return (
-      <div className="pointer-events-auto absolute top-3 right-3 z-20">
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="展开检视器面板"
-          className="flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0b101d]/86 px-2.5 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-md transition hover:border-cyan-400/60 hover:text-cyan-200"
-        >
-          <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-          <Activity className="h-3.5 w-3.5 text-cyan-400" />
-          <span className="font-mono text-[11px]">Inspector</span>
-        </button>
-      </div>
+      <button className="tool expand right-3" title={t.expand} onClick={onToggleCollapse}>
+        <ChevronLeft size={14} />
+        <Activity size={14} />
+        {t.inspector}
+      </button>
     );
-  }
 
-  const isEmbedding = activeStep.layerIdx < 0;
-  const activeLayer = isEmbedding
-    ? null
-    : token.layers[activeStep.layerIdx] ?? null;
-
-  const logitLens = activeLayer
-    ? activeLayer.logit_lens
-    : token.embedding.logit_lens;
-  const rawNorm = activeLayer
-    ? activeLayer.raw_norm
-    : token.embedding.raw_norm;
-  const cosToFinal = activeLayer
-    ? activeLayer.cosine_to_final
-    : token.embedding.cosine_to_final;
-
-  const attnBadge = activeLayer
-    ? activeLayer.attn_type === "deltanet"
-      ? {
-          text: "Gated DeltaNet",
-          cls: "border-sky-400/45 bg-sky-500/15 text-sky-300",
-        }
-      : activeLayer.attn_type === "qsa"
-        ? {
-            text: "QSA Attention",
-            cls: "border-amber-400/50 bg-amber-500/15 text-amber-300",
-          }
-        : {
-            text: "Standard Attn",
-            cls: "border-amber-400/45 bg-amber-500/15 text-amber-300",
-          }
-    : {
-        text: "Embedding h₀",
-        cls: "border-cyan-400/45 bg-cyan-500/15 text-cyan-200",
-      };
-
-  const numRoutedExperts =
-    trace.model.moe_config?.num_routed_experts ?? 256;
+  const layer = token.layers[activeStep.layerIdx];
+  // The protocol records Logit Lens and cosine at layer boundaries only.
+  const state = layer ?? token.embedding;
+  const lens = state.logit_lens;
+  const first = token.embedding.logit_lens.top_k[0];
+  const current = lens.top_k[0];
+  const config = trace.model.moe_config;
 
   return (
-    <aside className="pointer-events-auto absolute top-3 right-3 bottom-3 z-20 flex w-80 flex-col overflow-hidden rounded-xl border border-slate-700/50 bg-[#0b101d]/86 shadow-2xl backdrop-blur-md">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
-          <Activity className="h-3.5 w-3.5 text-cyan-400" />
-          <span>Residual Inspector</span>
-        </div>
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="折叠检视器面板"
-          className="rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-        >
-          <ChevronRight className="h-3.5 w-3.5" />
+    <aside className="panel inspector">
+      <div className="panel-heading">
+        <Activity size={16} />
+        {t.inspector}
+        <button onClick={onToggleCollapse} title={t.collapse}>
+          <ChevronRight size={16} />
         </button>
       </div>
-
-      <div className="instrument-scroll flex-1 space-y-4 overflow-y-auto p-3">
-        {/* 1. Active Layer / Substep Telemetry */}
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-sm font-semibold text-slate-100">
-              {isEmbedding
-                ? "Embedding h₀"
-                : `Layer ${String(activeStep.layerIdx).padStart(2, "0")}`}
-            </span>
+      <div className="panel-scroll instrument-scroll">
+        <section>
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-[16px] font-semibold">
+              {layer ? t.layer(layer.layer_idx) : t.embedding}
+            </strong>
             <span
-              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${attnBadge.cls}`}
+              className="step-tag"
+              style={{
+                color: layer
+                  ? activeStep.stage === "attn"
+                    ? VECTOR_COLORS[layer.attn_type]
+                    : activeStep.stage === "ple"
+                      ? "#c084fc"
+                      : "#36dfb0"
+                  : VECTOR_COLORS.h0,
+              }}
             >
-              {attnBadge.text}
+              {layer ? t.stage[activeStep.stage] : "h₀"}
             </span>
-            {activeLayer?.has_ple && (
-              <span className="rounded border border-purple-400/50 bg-purple-500/15 px-1.5 py-0.5 font-mono text-[10px] text-purple-300">
-                PLE
+          </div>
+          {layer && (
+            <div className="flex gap-1.5 items-center text-xs text-slate-300 mt-1">
+              <span className="dot" style={{ color: VECTOR_COLORS[layer.attn_type] }} />
+              {t.mechanisms[layer.attn_type]}
+              {layer.has_ple && " · PLE"}
+            </div>
+          )}
+          <div className="metrics">
+            <div>
+              {t.norm}
+              <strong className="text-sky-300">{state.raw_norm.toFixed(2)}</strong>
+            </div>
+            <div>
+              {t.similarity}
+              <strong className="text-emerald-300">{state.cosine_to_final.toFixed(4)}</strong>
+            </div>
+          </div>
+          {layer && (
+            <div className="deltas">
+              <span>
+                Δ {t.attention} <code>{layer.delta_attn_norm.toFixed(2)}</code>
               </span>
-            )}
-            <span className="ml-auto rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[9px] uppercase text-slate-300">
-              {activeStep.stage}
+              <span>
+                Δ {layer.moe ? "MoE" : "MLP"} <code>{layer.delta_ffn_norm.toFixed(2)}</code>
+              </span>
+              {layer.delta_ple_norm != null && (
+                <span>
+                  Δ PLE <code>{layer.delta_ple_norm.toFixed(2)}</code>
+                </span>
+              )}
+            </div>
+          )}
+        </section>
+        <section>
+          <h3 title={t.lensHelp}>
+            {t.lens}
+            <Info size={13} />
+            <span className="ml-auto text-slate-400 font-normal">
+              {layer ? t.outputMetrics : t.embedding}
             </span>
-          </div>
-
-          {/* Numeric Readout Grid */}
-          <div className="grid grid-cols-2 gap-1.5 font-mono">
-            <MetricCell label="Raw ‖h‖₂" value={rawNorm.toFixed(2)} accent="text-cyan-300" />
-            <MetricCell
-              label="Cos → Final"
-              value={cosToFinal.toFixed(4)}
-              accent={cosToFinal > 0.7 ? "text-emerald-300" : "text-slate-200"}
-            />
-            {activeLayer && (
-              <>
-                <MetricCell
-                  label="‖Δ Attn‖₂"
-                  value={activeLayer.delta_attn_norm.toFixed(2)}
-                  accent={
-                    activeLayer.attn_type === "deltanet"
-                      ? "text-sky-300"
-                      : "text-amber-300"
-                  }
-                />
-                <MetricCell
-                  label={activeLayer.moe ? "‖Δ MoE‖₂" : "‖Δ MLP‖₂"}
-                  value={activeLayer.delta_ffn_norm.toFixed(2)}
-                  accent="text-emerald-300"
-                />
-                {activeLayer.delta_ple_norm !== null && (
-                  <MetricCell
-                    label="‖Δ PLE‖₂"
-                    value={activeLayer.delta_ple_norm.toFixed(2)}
-                    accent="text-purple-300"
-                    className="col-span-2"
-                  />
+          </h3>
+          {current ? (
+            <>
+              <div className="prediction">
+                <span>{t.prediction}</span>
+                {first && layer && (
+                  <>
+                    <code title={t.initial}>{formatTokenDisplay(first.token, true)}</code>
+                    <ArrowRight size={13} />
+                  </>
                 )}
-              </>
-            )}
-          </div>
-        </section>
-
-        {/* 2. Logit Lens Top-5 & Shannon Entropy */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
-              <Sparkles className="h-3 w-3 text-amber-400" />
-              Logit Lens (Top-5)
-            </span>
-            <span className="rounded border border-slate-800 bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
-              H = <span className="text-cyan-300">{logitLens.entropy.toFixed(2)}</span> nats
-            </span>
-          </div>
-
-          <div className="space-y-1.5 rounded-lg border border-slate-800/90 bg-slate-950/65 p-2.5">
-            {logitLens.top_k.map((entry, idx) => {
-              const isTarget = entry.token_id === token.output_token.token_id;
-              const barPct = Math.min(100, Math.max(1.5, entry.prob * 100));
-              return (
-                <div key={`${entry.token_id}-${idx}`} className="space-y-0.5">
-                  <div className="flex items-center justify-between font-mono text-[11px]">
-                    <span className="flex items-center gap-1.5 truncate">
-                      <span className="w-3 text-[9px] text-slate-500">
-                        {idx + 1}
-                      </span>
-                      <span
-                        className={`truncate ${
-                          isTarget
-                            ? "font-semibold text-amber-300"
-                            : "text-slate-200"
-                        }`}
-                      >
-                        {formatTokenDisplay(entry.token, true)}
-                      </span>
-                      {isTarget && (
-                        <span className="rounded bg-amber-400/20 px-1 text-[8px] text-amber-300">
-                          OUT
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-slate-300 tabular-nums">
-                      {formatPct(entry.prob, 1)}
+                <code title={current.token}>{formatTokenDisplay(current.token, true)}</code>
+              </div>
+              {lens.top_k.map((entry, i) => {
+                const output = entry.token_id === token.output_token.token_id;
+                return (
+                  <div className="lens-row" key={i}>
+                    <span className="text-slate-500">{i + 1}</span>
+                    <code className={output ? "text-amber-200" : ""} title={entry.token}>
+                      {formatTokenDisplay(entry.token, true)}
+                    </code>
+                    {output && <span className="output-tag">{t.output}</span>}
+                    <div className="probability">
+                      <div
+                        style={{
+                          width: formatPct(entry.prob, 3),
+                          background: output ? "#fbbf24" : i === 0 ? "#38bdf8" : "#758ba7",
+                        }}
+                      />
+                    </div>
+                    <span>
+                      {entry.prob > 0 && entry.prob < 0.0005 ? "<0.1%" : formatPct(entry.prob)}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
-                    <div
-                      className="h-full rounded-full transition-all duration-150"
-                      style={{
-                        width: `${barPct}%`,
-                        backgroundColor: isTarget
-                          ? "#facc15"
-                          : idx === 0
-                            ? "#38bdf8"
-                            : "#64748b",
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </>
+          ) : (
+            <p className="text-slate-400 text-xs">{t.noPrediction}</p>
+          )}
+          <div className="flex justify-between text-xs text-slate-400 mt-2">
+            {t.entropy}
+            <span className="text-slate-200 tabular-nums">
+              {lens.entropy.toFixed(2)} {t.nats}
+            </span>
           </div>
         </section>
-
-        {/* 3. Clickable Depth Sparklines (raw_norm & cosine_to_final) */}
-        <section className="space-y-1.5">
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <Gauge className="h-3 w-3 text-cyan-400" />
-              Depth Telemetry
-            </span>
-            <span className="text-[9px] normal-case text-slate-500">
-              点击跳转层
-            </span>
-          </div>
+        <section>
+          <h3>
+            <ChartNoAxesCombined size={14} />
+            {t.trends}
+            <span className="ml-auto text-slate-400 font-normal">{t.jump}</span>
+          </h3>
           <SparklineCharts
             token={token}
             activeLayerIdx={activeStep.layerIdx}
             onSelectLayer={onSelectLayer}
           />
         </section>
-
-        {/* 4. MoE Expert Inspector (only rendered when layer.moe !== null; hidden on Dense) */}
-        {activeLayer?.moe && (
+        {layer?.moe && config && (
           <MoEInspectorSection
-            moe={activeLayer.moe}
-            numRoutedExperts={numRoutedExperts}
+            moe={layer.moe}
+            numRoutedExperts={config.num_routed_experts}
+            numShared={config.num_shared_experts}
           />
         )}
       </div>
@@ -255,170 +191,92 @@ export function RightInspectorPanel({
   );
 }
 
-function MetricCell({
-  label,
-  value,
-  accent,
-  className = "",
-}: {
-  label: string;
-  value: string;
-  accent: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`rounded-lg border border-slate-800/90 bg-slate-950/65 px-2.5 py-1.5 ${className}`}
-    >
-      <div className="text-[9px] text-slate-500">{label}</div>
-      <div className={`text-xs font-semibold tabular-nums ${accent}`}>
-        {value}
-      </div>
-    </div>
-  );
-}
-
 function MoEInspectorSection({
   moe,
   numRoutedExperts,
+  numShared,
 }: {
   moe: MoELayerMetrics;
   numRoutedExperts: number;
+  numShared: number;
 }) {
-  const [hoveredExpert, setHoveredExpert] = useState<{
-    id: number;
-    weight: number | null;
-  } | null>(null);
-
-  const sharedPct = moe.shared_ratio * 100;
-  const routedPct = (1 - moe.shared_ratio) * 100;
-
-  const activeWeightMap = new Map<number, number>();
-  let maxWeight = 0.01;
-  for (const ew of moe.top_experts) {
-    activeWeightMap.set(ew.id, ew.weight);
-    if (ew.weight > maxWeight) maxWeight = ew.weight;
-  }
-
-  const slotCount = Math.max(numRoutedExperts, 16);
-  const cols = slotCount === 256 ? 16 : Math.ceil(Math.sqrt(slotCount));
-
+  const { t } = useI18n();
+  const [hovered, setHovered] = useState<number | null>(null);
+  const weights = new Map(moe.top_experts.map((e) => [e.id, e.weight]));
+  const maxWeight = moe.top_experts.reduce((max, e) => Math.max(max, e.weight), 0.01);
+  const weightOf = (id: number) => (weights.has(id) ? formatPct(weights.get(id)!) : t.idle);
   return (
-    <section className="space-y-2.5 border-t border-slate-800/80 pt-3">
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
-          <Cpu className="h-3 w-3 text-emerald-400" />
-          MoE Experts ({moe.top_experts.length} / {numRoutedExperts})
+    <section className="experts">
+      <h3>
+        <Cpu size={14} />
+        {t.experts}{" "}
+        <span className="ml-auto font-normal text-slate-400">
+          {weights.size} / {numRoutedExperts} · {numShared} {t.shared}
         </span>
-        <span className="font-mono text-[9px] text-teal-300">
-          +1 Shared
+      </h3>
+      <div className="flex justify-between" style={{ color: VECTOR_COLORS.moeShared }}>
+        <span>
+          {t.shared} {formatPct(moe.shared_ratio)}
+        </span>
+        <span style={{ color: VECTOR_COLORS.moeRouted }}>
+          {t.routed} {formatPct(1 - moe.shared_ratio)}
         </span>
       </div>
-
-      {/* Shared vs Routed Contribution Ratio Bar */}
-      <div className="space-y-1.5 rounded-lg border border-slate-800/90 bg-slate-950/65 p-2.5 font-mono text-[10px]">
-        <div className="flex items-center justify-between">
-          <span style={{ color: VECTOR_COLORS.moeShared }}>
-            Shared {sharedPct.toFixed(1)}%
-          </span>
-          <span style={{ color: VECTOR_COLORS.moeRouted }}>
-            Routed {routedPct.toFixed(1)}%
-          </span>
-        </div>
-        <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
-          <div
-            style={{
-              width: `${sharedPct}%`,
-              backgroundColor: VECTOR_COLORS.moeShared,
-            }}
-          />
-          <div
-            style={{
-              width: `${routedPct}%`,
-              backgroundColor: VECTOR_COLORS.moeRouted,
-            }}
-          />
-        </div>
-        <div className="flex items-center justify-between text-[9px] text-slate-400 tabular-nums">
-          <span>‖Δ_shared‖₂ = {moe.shared_norm.toFixed(2)}</span>
-          <span>‖Δ_routed‖₂ = {moe.routed_norm.toFixed(2)}</span>
-        </div>
+      <div className="probability my-1.5" style={{ background: VECTOR_COLORS.moeRouted }}>
+        <div style={{ background: VECTOR_COLORS.moeShared, width: formatPct(moe.shared_ratio) }} />
       </div>
-
-      {/* Top-8 Routed Experts Bar Chart */}
-      <div className="space-y-1 rounded-lg border border-slate-800/90 bg-slate-950/65 p-2.5 font-mono text-[10px]">
-        <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">
-          Top-{moe.top_experts.length} Routed Weights
-        </div>
-        {moe.top_experts.map((exp) => (
-          <div key={exp.id} className="flex items-center gap-1.5">
-            <span className="w-10 shrink-0 text-[10px] text-slate-300 tabular-nums">
-              E#{String(exp.id).padStart(3, "0")}
-            </span>
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800/90">
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${Math.min(100, (exp.weight / maxWeight) * 100)}%`,
-                  backgroundColor: VECTOR_COLORS.moeRouted,
-                }}
-              />
-            </div>
-            <span className="w-10 shrink-0 text-right text-[10px] text-emerald-300 tabular-nums">
-              {formatPct(exp.weight, 1)}
-            </span>
+      <div className="flex justify-between text-slate-400">
+        <span>
+          {t.norm} {moe.shared_norm.toFixed(2)}
+        </span>
+        <span>
+          {t.norm} {moe.routed_norm.toFixed(2)}
+        </span>
+      </div>
+      <h4>{t.weights}</h4>
+      {moe.top_experts.map((e) => (
+        <div className="flex gap-2 items-center h-5" key={e.id}>
+          <code className="w-9">#{e.id}</code>
+          <div className="probability flex-1">
+            <div
+              style={{
+                background: VECTOR_COLORS.moeRouted,
+                width: formatPct(e.weight / maxWeight),
+              }}
+            />
           </div>
-        ))}
-      </div>
-
-      {/* 256-Slot Expert Activation Mini-Grid */}
-      <div className="space-y-1.5 rounded-lg border border-slate-800/90 bg-slate-950/65 p-2.5">
-        <div className="flex items-center justify-between font-mono text-[9px]">
-          <span className="uppercase tracking-wider text-slate-500">
-            {slotCount}-Expert Matrix
-          </span>
-          <span className="text-emerald-300 tabular-nums">
-            {hoveredExpert
-              ? hoveredExpert.weight !== null
-                ? `E#${hoveredExpert.id} · ${formatPct(hoveredExpert.weight, 1)}`
-                : `E#${hoveredExpert.id} · idle`
-              : `${moe.top_experts.length} active`}
-          </span>
+          <span className="w-11 text-right text-green-300">{formatPct(e.weight)}</span>
         </div>
-        <div
-          className="grid gap-[2px]"
-          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-          onMouseLeave={() => setHoveredExpert(null)}
-        >
-          {Array.from({ length: slotCount }, (_, id) => {
-            const weight = activeWeightMap.get(id) ?? null;
-            const intensity =
-              weight !== null ? 0.4 + 0.6 * (weight / maxWeight) : 0;
-            return (
+      ))}
+      {numRoutedExperts <= 1024 && (
+        <>
+          <h4 className="flex justify-between">
+            {t.matrix}
+            <span>
+              {hovered === null ? t.active(weights.size) : `#${hovered} · ${weightOf(hovered)}`}
+            </span>
+          </h4>
+          <div
+            className="grid gap-0.5"
+            onMouseLeave={() => setHovered(null)}
+            style={{ gridTemplateColumns: `repeat(${Math.ceil(Math.sqrt(numRoutedExperts))},1fr)` }}
+          >
+            {Array.from({ length: numRoutedExperts }, (_, id) => (
               <div
                 key={id}
-                onMouseEnter={() => setHoveredExpert({ id, weight })}
-                title={
-                  weight !== null
-                    ? `Expert #${id}: ${formatPct(weight, 1)}`
-                    : `Expert #${id}: inactive`
-                }
-                className="aspect-square rounded-[2px] transition-transform hover:scale-125"
+                className="aspect-square rounded-[2px] hover:outline"
+                title={`${t.expert} #${id} · ${weightOf(id)}`}
+                onMouseEnter={() => setHovered(id)}
                 style={{
-                  backgroundColor:
-                    weight !== null
-                      ? `rgba(74, 222, 128, ${intensity.toFixed(2)})`
-                      : "rgba(30, 41, 59, 0.72)",
-                  boxShadow:
-                    weight !== null
-                      ? "0 0 5px rgba(74, 222, 128, 0.65)"
-                      : undefined,
+                  background: weights.has(id)
+                    ? `rgba(74,222,128,${0.4 + (0.6 * weights.get(id)!) / maxWeight})`
+                    : "#1e2d41",
                 }}
               />
-            );
-          })}
-        </div>
-      </div>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }

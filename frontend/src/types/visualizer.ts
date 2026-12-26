@@ -14,8 +14,6 @@ export interface TimelineStep {
   startPos: Vec3;
   endPos: Vec3;
   delta?: Vec3;
-  label: string;
-  shortLabel: string;
 }
 
 export interface LayerVisibilityState {

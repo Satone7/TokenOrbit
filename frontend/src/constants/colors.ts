@@ -3,9 +3,6 @@
  * Dark Scientific Instrument / Precision Oscilloscope Aesthetic
  */
 
-export const CANVAS_BG = "#060913";
-export const PANEL_BG = "#0b101d";
-
 export const VECTOR_COLORS = {
   deltanet: "#38bdf8", // Gated DeltaNet linear attention (cyan-blue)
   qsa: "#f59e0b", // Qwen Sparse Attention (amber-orange)
@@ -35,12 +32,14 @@ export const AXIS_COLORS = {
 export const SAMPLE_PRESETS = [
   {
     id: "qwen4-35b-mock",
-    label: "Qwen4-35B-A3B Mock (40L · 12 tok)",
+    model: "Qwen4-35B-A3B",
+    kind: "mock",
     url: "/samples/qwen4-35b-mock.json",
   },
   {
     id: "real-qwen-smoke",
-    label: "Qwen2.5-0.5B-Instruct (Real PyTorch)",
+    model: "Qwen2.5-0.5B-Instruct",
+    kind: "real",
     url: "/samples/real-qwen-smoke.json",
   },
 ] as const;

@@ -1,15 +1,12 @@
 import { OrbitControls } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
-import { Info, RotateCcw } from "lucide-react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Focus, Info, RotateCcw, Move3D } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { ProjectionMode, TraceDocument, Vec3 } from "@shared/schema";
-import {
-  ANCHOR_COLORS,
-  AXIS_COLORS,
-  CANVAS_BG,
-  VECTOR_COLORS,
-} from "../../constants/colors";
+import { ANCHOR_COLORS, AXIS_COLORS, VECTOR_COLORS } from "../../constants/colors";
+import { useI18n } from "../../i18n";
 import type { LayerVisibilityState, TimelineStep } from "../../types/visualizer";
 import {
   computeViewScale,
@@ -24,34 +21,96 @@ import {
   type ScreenLabelItem,
 } from "./ProjectedLabelsOverlay";
 import { ResidualTrajectory } from "./ResidualTrajectory";
-import { AXIS_EXTENT, UnitSphereAndAxes } from "./UnitSphereAndAxes";
+import { AXIS_EXTENT, Starlight, UnitSphereAndAxes } from "./UnitSphereAndAxes";
 import { VocabAnchors } from "./VocabAnchors";
 
-const DEFAULT_CAMERA_POS: [number, number, number] = [2.35, 1.68, 2.45];
+type Preset = "perspective" | "front" | "top" | "focus";
+const cameraPosition: Vec3 = [2.06, 1.33, 2.43];
+const cameraOptions = { position: cameraPosition, fov: 42, near: 0.003, far: 50 };
+const glOptions = {
+  antialias: true,
+  alpha: false,
+  powerPreference: "high-performance",
+  toneMapping: THREE.ACESFilmicToneMapping,
+} as const;
 
-function CameraController({ resetCounter }: { resetCounter: number }) {
-  const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const { camera } = useThree();
+function CameraController({
+  step,
+  scale,
+  preset,
+  onMove,
+}: {
+  step: TimelineStep;
+  scale: number;
+  preset: Preset | null;
+  onMove: () => void;
+}) {
+  const controls = useRef<OrbitControlsImpl>(null);
+  const { camera, size } = useThree();
+  const destination = useRef<{ eye: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const manual = useRef(false);
+  const focus = preset === "focus" ? step : null;
 
   useEffect(() => {
-    if (resetCounter === 0) return;
-    camera.position.set(...DEFAULT_CAMERA_POS);
-    if (controlsRef.current) {
-      controlsRef.current.target.set(0, 0, 0);
-      controlsRef.current.update();
+    if (!controls.current || !preset) return;
+    const target = new THREE.Vector3();
+    const eye = new THREE.Vector3(...cameraPosition);
+    const distance = Math.max(3.46, (3.2 * size.height) / size.width);
+    if (focus) {
+      const start = new THREE.Vector3(...focus.startPos).multiplyScalar(scale);
+      const end = new THREE.Vector3(...focus.endPos).multiplyScalar(scale);
+      target.lerpVectors(start, end, 0.5);
+      eye
+        .copy(camera.position)
+        .sub(controls.current.target)
+        .setLength(THREE.MathUtils.clamp(start.distanceTo(end) * 3.8, 0.065, 2.2))
+        .add(target);
+    } else {
+      if (preset === "top") eye.set(0, 1, 0.0001);
+      if (preset === "front") eye.set(0, 0, 1);
+      eye.setLength(distance);
     }
-  }, [resetCounter, camera]);
-
+    destination.current = { eye, target };
+  }, [camera, preset, focus, scale, size.width, size.height]);
+  useFrame((_, dt) => {
+    const dest = destination.current,
+      orbit = controls.current;
+    if (!dest || !orbit) return;
+    const k = 1 - Math.exp(-16 * dt);
+    camera.position.lerp(dest.eye, k);
+    orbit.target.lerp(dest.target, k);
+    if (
+      camera.position.distanceToSquared(dest.eye) + orbit.target.distanceToSquared(dest.target) <
+      1e-7
+    ) {
+      camera.position.copy(dest.eye);
+      orbit.target.copy(dest.target);
+      destination.current = null;
+    }
+    orbit.update();
+  });
   return (
     <OrbitControls
-      ref={controlsRef}
+      ref={controls}
       makeDefault
       enableDamping
-      dampingFactor={0.07}
-      rotateSpeed={0.8}
-      zoomSpeed={0.9}
-      minDistance={0.35}
-      maxDistance={8.5}
+      dampingFactor={0.095}
+      rotateSpeed={0.72}
+      zoomSpeed={0.86}
+      minDistance={0.05}
+      maxDistance={9}
+      onStart={() => {
+        manual.current = true;
+      }}
+      onEnd={() => {
+        manual.current = false;
+      }}
+      onChange={() => {
+        if (manual.current) {
+          destination.current = null;
+          onMove();
+        }
+      }}
     />
   );
 }
@@ -95,190 +154,144 @@ export function ResidualSceneCanvas({
 
   const sceneScale = useMemo(() => computeViewScale(view), [view]);
 
-  // Build projected screen-space labels (axes + vocab anchors + active hover tooltip)
+  const { t } = useI18n();
+  const [preset, setPreset] = useState<Preset | null>("perspective");
+  useEffect(() => {
+    setPreset("perspective");
+  }, [resetCounter]);
+  useEffect(() => {
+    setHoveredAnchorIdx(null);
+  }, [view, visibility.anchors]);
+  const active = steps[activeStepIndex];
+  const path = useMemo(
+    () => steps.map((s) => scaleVec3(s.endPos, sceneScale)),
+    [steps, sceneScale]
+  );
+
   const screenLabels = useMemo<ScreenLabelItem[]>(() => {
-    const items: ScreenLabelItem[] = [];
-
-    // 1. Dynamic 3D axis labels (+ PCA EVR percentages when available)
-    if (visibility.unitSphere) {
-      const evr = view.metadata.explained_variance_ratio;
-      const axisDefs: Array<{
-        id: string;
-        pos: Vec3;
-        color: string;
-        label: string;
-        evrText: string | null;
-      }> = [
-        {
-          id: "axis-x",
-          pos: [AXIS_EXTENT + 0.08, 0.03, 0],
-          color: AXIS_COLORS.x,
-          label: view.metadata.axis_labels[0],
-          evrText: evr ? formatPct(evr[0], 1) : null,
-        },
-        {
-          id: "axis-y",
-          pos: [0.03, AXIS_EXTENT + 0.08, 0],
-          color: AXIS_COLORS.y,
-          label: view.metadata.axis_labels[1],
-          evrText: evr ? formatPct(evr[1], 1) : null,
-        },
-        {
-          id: "axis-z",
-          pos: [0, 0.03, AXIS_EXTENT + 0.08],
-          color: AXIS_COLORS.z,
-          label: view.metadata.axis_labels[2],
-          evrText: evr ? formatPct(evr[2], 1) : null,
-        },
-      ];
-
-      for (const axis of axisDefs) {
-        items.push({
-          id: axis.id,
-          position: axis.pos,
+    const labels: ScreenLabelItem[] = [];
+    const { axis_labels, explained_variance_ratio: evr } = view.metadata;
+    const showAnchors = visibility.anchors && visibility.anchorLabels;
+    if (visibility.unitSphere)
+      axis_labels.forEach((label, i) => {
+        const position: Vec3 = [0, 0, 0];
+        position[i] = AXIS_EXTENT;
+        const color = Object.values(AXIS_COLORS)[i];
+        const compact =
+          showAnchors &&
+          projectionMode === "semantic_target" &&
+          view.anchors.some((a) => a.role === ["input", "top1", "top2"][i]);
+        labels.push({
+          id: `axis-${i}`,
+          position,
+          priority: 1,
+          color,
           content: (
-            <div className="flex items-center gap-1.5 whitespace-nowrap rounded border border-slate-700/60 bg-[#0b101d]/85 px-1.5 py-0.5 font-mono text-[10px] tracking-tight shadow-sm backdrop-blur-sm">
-              <span
-                className="inline-block h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: axis.color }}
-              />
-              <span className="text-slate-200">{axis.label}</span>
-              {axis.evrText && (
-                <span className="rounded bg-slate-800/90 px-1 text-[9px] text-cyan-300">
-                  {axis.evrText}
-                </span>
-              )}
+            <div className="axis-chip">
+              <b style={{ color }}>{"XYZ"[i]}</b>
+              {!compact && <span>{t.axis(label)}</span>}
+              {evr && <span className="text-cyan-300">{formatPct(evr[i])}</span>}
             </div>
           ),
         });
-      }
-    }
-
-    // 2. Vocab anchor labels
-    if (visibility.anchors) {
-      view.anchors.forEach((anchor, idx) => {
-        const isHovered = hoveredAnchorIdx === idx;
-        if (!visibility.anchorLabels && !isHovered) return;
-
-        const pos = scaleVec3(anchor.position_3d, sceneScale);
-        const color = ANCHOR_COLORS[anchor.role];
-        const isTop1 = anchor.role === "top1";
-        const isTop2 = anchor.role === "top2";
-        const isInput = anchor.role === "input";
-        const roleLabel =
-          anchor.role === "input"
-            ? "IN"
-            : anchor.role === "top1"
-              ? "TOP-1"
-              : anchor.role === "top2"
-                ? "TOP-2"
-                : null;
-
-        items.push({
-          id: `anchor-${idx}`,
-          position: [pos[0], pos[1] + (isTop1 ? 0.08 : 0.065), pos[2]],
+      });
+    if (visibility.anchors)
+      view.anchors.forEach((a, i) => {
+        const hover = hoveredAnchorIdx === i || (a.role === "input" && hoveredStepIndex === 0);
+        if (!visibility.anchorLabels && !hover) return;
+        const color = ANCHOR_COLORS[a.role];
+        const priority = hover ? 5 : { input: 3, top1: 4, top2: 2, candidate: 0 }[a.role];
+        labels.push({
+          id: `anchor-${i}`,
+          position: scaleVec3(a.position_3d, sceneScale),
+          color,
+          priority,
           content: (
-            <div
-              className={`flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[10px] backdrop-blur-sm ${
-                isTop1
-                  ? "border-amber-400/60 bg-[#0b101d]/92 text-amber-200 shadow-[0_0_12px_rgba(250,204,21,0.22)]"
-                  : isTop2
-                    ? "border-rose-400/50 bg-[#0b101d]/88 text-rose-200"
-                    : isInput
-                      ? "border-sky-400/50 bg-[#0b101d]/88 text-sky-200"
-                      : "border-indigo-400/35 bg-[#0b101d]/78 text-indigo-200/90"
-              }`}
-            >
-              {roleLabel && (
-                <span
-                  className="rounded px-1 text-[8px] font-semibold tracking-wider text-slate-950"
-                  style={{ backgroundColor: color }}
-                >
-                  {roleLabel}
-                </span>
-              )}
-              <span className="font-medium">
-                {formatTokenDisplay(anchor.token, true)}
-              </span>
-              {!isInput && (
-                <span className="text-[9px] text-slate-400 tabular-nums">
-                  {formatPct(anchor.prob, 1)}
-                </span>
+            <div className="anchor-chip" style={{ borderColor: color + (priority ? "87" : "55") }}>
+              {priority > 0 && <b style={{ color }}>{t.roles[a.role]}</b>}
+              <code>{formatTokenDisplay(a.token, true)}</code>
+              {a.role !== "input" && (
+                <span>{a.prob > 0 && a.prob < 0.0005 ? "<0.1%" : formatPct(a.prob)}</span>
               )}
             </div>
           ),
         });
       });
-    }
-
-    // 3. Single hover tooltip for active hovered layer / arrow
-    const hoveredStep =
-      hoveredStepIndex !== null ? steps[hoveredStepIndex] ?? null : null;
-    if (hoveredStep) {
-      const l =
-        hoveredStep.layerIdx >= 0
-          ? token.layers[hoveredStep.layerIdx] ?? null
-          : null;
-      const top1 = l
-        ? l.logit_lens.top_k[0]
-        : token.embedding.logit_lens.top_k[0];
-
-      items.push({
-        id: "hover-tooltip",
-        position: scaleVec3(hoveredStep.endPos, sceneScale),
-        offsetPx: [0, -28],
+    const hovered = hoveredStepIndex === null ? null : steps[hoveredStepIndex];
+    if (hovered) {
+      const state = token.layers[hovered.layerIdx] ?? token.embedding;
+      const best = state.logit_lens.top_k[0];
+      labels.push({
+        id: "hover",
+        position: scaleVec3(hovered.endPos, sceneScale),
+        priority: 6,
+        color: "#67e8f9",
         content: (
-          <div className="whitespace-nowrap rounded border border-cyan-400/50 bg-[#0b101d]/94 px-2 py-1 font-mono text-[10px] text-slate-100 shadow-lg backdrop-blur-md">
-            <div className="font-semibold text-cyan-300">
-              {hoveredStep.label}
+          <div className="hover-chip">
+            <strong className="text-cyan-200">{t.stepLabel(hovered)}</strong>
+            <div>
+              {t.norm} {state.raw_norm.toFixed(2)} · {t.similarity}{" "}
+              {state.cosine_to_final.toFixed(2)}
             </div>
-            <div className="text-slate-300 tabular-nums">
-              {l
-                ? `‖h‖₂=${l.raw_norm.toFixed(1)} · cos=${l.cosine_to_final.toFixed(2)}`
-                : `‖h₀‖₂=${token.embedding.raw_norm.toFixed(2)}`}{" "}
-              {top1
-                ? `· ${formatTokenDisplay(top1.token, true)} ${formatPct(top1.prob, 0)}`
-                : ""}
-            </div>
+            {best && (
+              <div>
+                {t.top1} <code>{formatTokenDisplay(best.token, true)}</code> ·{" "}
+                {formatPct(best.prob)}
+              </div>
+            )}
           </div>
         ),
       });
     }
-
-    return items;
+    return labels;
   }, [
+    view,
+    projectionMode,
+    hoveredAnchorIdx,
+    hoveredStepIndex,
+    sceneScale,
+    steps,
+    token,
+    t,
     visibility.unitSphere,
     visibility.anchors,
     visibility.anchorLabels,
-    view.metadata.axis_labels,
-    view.metadata.explained_variance_ratio,
-    view.anchors,
-    hoveredAnchorIdx,
-    hoveredStepIndex,
-    steps,
-    sceneScale,
-    token,
   ]);
 
+  const { model } = trace;
+  const legend = [
+    {
+      show: model.attention_pattern.includes("deltanet") && visibility.deltanet,
+      color: VECTOR_COLORS.deltanet,
+      label: "DeltaNet",
+    },
+    {
+      show: visibility.qsa,
+      color: VECTOR_COLORS.qsa,
+      label: model.attention_pattern.includes("qsa") ? "QSA" : t.attention,
+    },
+    ...(visibility.splitMoe && model.is_moe
+      ? [
+          { show: visibility.ffn, color: VECTOR_COLORS.moeShared, label: t.shared },
+          { show: visibility.ffn, color: VECTOR_COLORS.moeRouted, label: t.routed },
+        ]
+      : [{ show: visibility.ffn, color: VECTOR_COLORS.ffn, label: model.is_moe ? t.moe : t.ffn }]),
+    { show: model.has_ple && visibility.ple, color: VECTOR_COLORS.ple, label: "PLE" },
+  ].filter((m) => m.show);
+  const warning =
+    visibility.ghostTrails && trace.tokens.length > 1 && projectionMode !== "global_pca";
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#060913]">
-      <Canvas
-        dpr={[1, 2]}
-        camera={{ position: DEFAULT_CAMERA_POS, fov: 42, near: 0.01, far: 100 }}
-        gl={{ antialias: true, powerPreference: "high-performance" }}
-      >
-        <color attach="background" args={[CANVAS_BG]} />
-        <ambientLight intensity={0.62} />
-        <directionalLight position={[4, 6, 5]} intensity={1.15} color="#f8fafc" />
-        <directionalLight position={[-4, -3, -5]} intensity={0.45} color="#38bdf8" />
-        <pointLight position={[0, 0, 0]} intensity={0.25} color="#94a3b8" />
-
-        <CameraController resetCounter={resetCounter} />
-
-        <ProjectedLabelsSync items={screenLabels} domRefs={labelDomRefs} />
-
+    <div className="stage" style={{ cursor: hoveredStepIndex !== null ? "pointer" : "grab" }}>
+      <Canvas dpr={[1, 2]} camera={cameraOptions} gl={glOptions}>
+        <CameraController
+          step={active}
+          scale={sceneScale}
+          preset={preset}
+          onMove={() => setPreset(null)}
+        />
+        <ProjectedLabelsSync items={screenLabels} domRefs={labelDomRefs} path={path} />
+        <Starlight />
         <UnitSphereAndAxes visible={visibility.unitSphere} />
-
         <GhostTrails
           tokens={trace.tokens}
           activeTokenIndex={activeTokenIndex}
@@ -287,7 +300,6 @@ export function ResidualSceneCanvas({
           visible={visibility.ghostTrails}
           onSelectToken={onSelectToken}
         />
-
         <ResidualTrajectory
           token={token}
           projectionMode={projectionMode}
@@ -300,8 +312,8 @@ export function ResidualSceneCanvas({
           onSelectStep={onSelectStep}
           onHoverStep={onHoverStep}
         />
-
         <VocabAnchors
+          h0={view.h0_3d}
           anchors={view.anchors}
           sceneScale={sceneScale}
           visible={visibility.anchors}
@@ -309,93 +321,77 @@ export function ResidualSceneCanvas({
           onHoverAnchor={setHoveredAnchorIdx}
         />
       </Canvas>
-
-      {/* Single zero-portal 2D projected labels layer (strictly behind z-20 floating panels) */}
       <ProjectedLabelsLayer items={screenLabels} domRefs={labelDomRefs} />
-
-      {/* Top-center subtle floating legend & camera reset button */}
-      <div className="pointer-events-none absolute top-3 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2">
-        <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-slate-700/50 bg-[#0b101d]/82 px-3.5 py-1.5 font-mono text-[10px] text-slate-300 shadow-lg backdrop-blur-md">
-          {trace.model.attention_pattern.includes("deltanet") && (
-            <span className="flex items-center gap-1.5">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: VECTOR_COLORS.deltanet }}
-              />
-              DeltaNet
-            </span>
-          )}
-          <span className="flex items-center gap-1.5">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: VECTOR_COLORS.qsa }}
-            />
-            {trace.model.attention_pattern.includes("qsa") ? "QSA" : "Attn"}
-          </span>
-          {visibility.splitMoe && trace.model.is_moe ? (
-            <>
-              <span className="flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: VECTOR_COLORS.moeShared }}
-                />
-                Shared
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: VECTOR_COLORS.moeRouted }}
-                />
-                Routed
-              </span>
-            </>
-          ) : (
-            <span className="flex items-center gap-1.5">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: VECTOR_COLORS.ffn }}
-              />
-              {trace.model.is_moe ? "MoE FFN" : "MLP"}
-            </span>
-          )}
-          {trace.model.has_ple && (
-            <span className="flex items-center gap-1.5">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: VECTOR_COLORS.ple }}
-              />
-              PLE
-            </span>
-          )}
-          <span className="h-3 w-px bg-slate-700/70" />
-          <button
-            type="button"
-            onClick={onResetCamera}
-            title="重置相机视角 (R)"
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-300 transition hover:bg-slate-800 hover:text-cyan-300"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Reset</span>
-            <kbd className="rounded bg-slate-800/90 px-1 text-[9px] text-slate-400">
-              R
-            </kbd>
-          </button>
-        </div>
-      </div>
-
-      {/* Non-global-PCA notice when Ghost Trails are enabled */}
-      {visibility.ghostTrails && projectionMode !== "global_pca" && (
-        <div className="pointer-events-none absolute top-14 left-1/2 z-10 -translate-x-1/2">
-          <div className="flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-950/70 px-2.5 py-1 text-[11px] text-amber-200 shadow backdrop-blur-md">
-            <Info className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-            <span>
-              当前为 <strong className="font-mono">{projectionMode}</strong>{" "}
-              局部正交基，不同 Token 坐标系不同；切换到{" "}
-              <strong className="font-mono">Global PCA</strong> 可在统一基下对比幽灵轨迹。
+      <div className="stage-heading">
+        <div className="decode-pair">
+          <span className="eyebrow">{t.title}</span>
+          <div className="flex gap-2 items-center">
+            <code title={token.input_token.token}>
+              {formatTokenDisplay(token.input_token.token)}
+            </code>
+            <span className="text-slate-500">→</span>
+            <code title={token.output_token.token}>
+              {formatTokenDisplay(token.output_token.token)}
+            </code>
+            <span className="text-xs text-slate-300 tabular-nums">
+              {formatPct(token.output_prob)}
             </span>
           </div>
         </div>
-      )}
+        <div className="segmented camera-tools">
+          <button
+            aria-pressed={preset === "perspective"}
+            title={t.perspective}
+            onClick={() => setPreset("perspective")}
+          >
+            <Move3D size={15} />
+            {t.perspective}
+          </button>
+          <button
+            aria-pressed={preset === "front"}
+            title={`XY · ${t.front}`}
+            onClick={() => setPreset("front")}
+          >
+            {t.front}
+          </button>
+          <button
+            aria-pressed={preset === "top"}
+            title={`XZ · ${t.top}`}
+            onClick={() => setPreset("top")}
+          >
+            {t.top}
+          </button>
+          <button
+            aria-pressed={preset === "focus"}
+            title={t.focusHint}
+            onClick={() => setPreset(preset === "focus" ? "perspective" : "focus")}
+          >
+            <Focus size={14} />
+            {t.focus}
+          </button>
+          <button title={`${t.reset} (R)`} aria-label={t.reset} onClick={onResetCamera}>
+            <RotateCcw size={14} />
+          </button>
+        </div>
+      </div>
+      <div className="stage-footer">
+        <div className="flex items-center gap-3">
+          {legend.map((m) => (
+            <span key={m.color} className="flex items-center gap-1.5">
+              <i className="dot" style={{ color: m.color }} />
+              {m.label}
+            </span>
+          ))}
+        </div>
+        {warning ? (
+          <span className="text-amber-200 flex items-center gap-1">
+            <Info size={13} />
+            {t.ghostNotice}
+          </span>
+        ) : (
+          <span>{t.gestures}</span>
+        )}
+      </div>
     </div>
   );
 }

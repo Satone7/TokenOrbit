@@ -1,4 +1,5 @@
-import { Download, Orbit, Radio, Square, Upload } from "lucide-react";
+import { LanguageSwitch, useI18n } from "../i18n";
+import { ChevronDown, CircleHelp, Download, Radio, Square, Upload } from "lucide-react";
 import { useEffect, useRef, type ChangeEvent } from "react";
 import type { TraceDocument } from "@shared/schema";
 import { SAMPLE_PRESETS } from "../constants/colors";
@@ -34,6 +35,7 @@ export function TopTokenStrip({
   onStopLiveDecode,
   onToggleFollowLatest,
 }: TopTokenStripProps) {
+  const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -53,193 +55,167 @@ export function TopTokenStrip({
     }
   };
 
-  const hasHybrid =
-    trace.model.attention_pattern.includes("deltanet") &&
-    trace.model.attention_pattern.includes("qsa");
+  const { model, tokens } = trace;
+  const architecture = [
+    t.layers(model.num_layers),
+    model.attention_pattern.includes("deltanet") ? t.hybrid : t.dense,
+    model.is_moe && "MoE",
+    model.has_ple && "PLE",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const source = customFileName?.replace(/\(Mock\)$/, `(${t.mock})`);
+  const active = tokens[activeTokenIndex];
+  const stepTitle = (tok: typeof active) =>
+    `${t.step} ${tok.step_index + 1} · ${formatTokenDisplay(tok.input_token.token)} → ${formatTokenDisplay(tok.output_token.token)} · ${formatPct(tok.output_prob)}`;
 
   return (
-    <header className="relative z-30 flex h-14 shrink-0 items-center gap-3 border-b border-slate-800/80 bg-[#0b101d]/94 px-3.5 backdrop-blur-md">
-      {/* Brand & Architecture Badge */}
-      <div className="flex shrink-0 items-center gap-2.5 border-r border-slate-800/80 pr-2.5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 shadow-[0_0_16px_rgba(56,189,248,0.18)]">
-          <Orbit className="h-4 w-4" />
+    <header className="top-strip">
+      <div className="flex items-center gap-3 px-4 h-[54px]">
+        <div className="flex items-center gap-2 mr-2">
+          <img src="/orbit.svg" width={32} height={32} alt="" />
+          <strong className="text-[17px] tracking-tight">TokenOrbit</strong>
         </div>
-        <div className="leading-tight">
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm font-semibold tracking-tight text-slate-100">
-              TokenOrbit
-            </span>
-            <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1 py-0.2 font-mono text-[9px] text-cyan-300">
-              v{trace.schema_version}
-            </span>
-          </div>
-          <div className="font-mono text-[10px] text-slate-400">
-            {trace.model.num_layers}L · d={trace.model.hidden_size} ·{" "}
-            {hasHybrid ? "3:1 Hybrid" : "Dense"}
-            {trace.model.is_moe ? " + MoE" : ""}
-            {trace.model.has_ple ? " + PLE" : ""}
-          </div>
-        </div>
-      </div>
-
-      {/* Scrollable Prompt + Generated Token Strip */}
-      <div className="instrument-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-1">
-        {/* Prompt Context Capsules */}
-        <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-slate-500">
-          Prompt
-        </span>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {trace.prompt_tokens.map((tok, idx) => (
-            <span
-              key={`p-${tok.token_id}-${idx}`}
-              title={`Prompt token #${idx} (id=${tok.token_id})`}
-              className="rounded border border-slate-800/80 bg-slate-900/55 px-1 py-0.5 font-mono text-[10px] text-slate-500"
-            >
-              {formatTokenDisplay(tok.token)}
-            </span>
-          ))}
-        </div>
-
-        <span className="mx-0.5 shrink-0 font-mono text-xs text-slate-600">→</span>
-
-        <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-cyan-400/80">
-          Decode
-        </span>
-
-        {/* Generated Decode Token Capsules */}
-        <div className="flex shrink-0 items-center gap-1">
-          {trace.tokens.map((tok, idx) => {
-            const isActive = idx === activeTokenIndex;
-            const pct = Math.max(4, Math.min(100, tok.output_prob * 100));
-            return (
-              <button
-                key={`g-${tok.step_index}-${tok.output_token.token_id}`}
-                ref={isActive ? activeBtnRef : undefined}
-                type="button"
-                onClick={() => onSelectToken(idx)}
-                title={`Step #${tok.step_index}: "${tok.input_token.token}" → "${tok.output_token.token}" (p=${formatPct(tok.output_prob, 1)})`}
-                className={`group relative overflow-hidden rounded border px-2 pt-0.5 pb-1.5 font-mono text-[11px] transition ${
-                  isActive
-                    ? "border-cyan-400/80 bg-cyan-500/18 text-cyan-100 shadow-[0_0_12px_rgba(56,189,248,0.28)]"
-                    : "border-slate-700/70 bg-slate-900/80 text-slate-200 hover:border-slate-500 hover:bg-slate-800/85"
-                }`}
-              >
-                <span className="relative z-10 flex items-center gap-1">
-                  <span className="text-[9px] text-slate-500">{idx}</span>
-                  <span>{formatTokenDisplay(tok.output_token.token)}</span>
-                </span>
-                <span className="absolute right-0 bottom-0 left-0 h-[3px] bg-slate-800/90">
-                  <span
-                    className={`block h-full transition-all ${
-                      isActive
-                        ? "bg-cyan-400"
-                        : "bg-emerald-400/75 group-hover:bg-cyan-400/80"
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <span className="ml-1 hidden shrink-0 font-mono text-[10px] text-slate-500 xl:inline">
-          [ / ]
-        </span>
-      </div>
-
-      {/* Right Controls: Live Streaming Badge / Sample Switcher / Load / Export / Live Decode */}
-      <div className="flex shrink-0 items-center gap-1.5 border-l border-slate-800/80 pl-2.5">
         {liveStatus.active ? (
-          <div className="flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-950/60 px-2 py-1 font-mono text-[10px] text-emerald-200">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            <span>
-              LIVE{" "}
-              {liveStatus.connecting
-                ? "init..."
-                : `${liveStatus.receivedCount}/${liveStatus.targetCount}`}
-            </span>
+          <div className="flex items-center gap-2 text-xs text-emerald-300" role="status">
+            <Radio size={15} />{" "}
+            {liveStatus.connecting
+              ? t.connecting
+              : `${t.live} · ${liveStatus.receivedCount} / ${liveStatus.targetCount}`}
             <button
-              type="button"
+              className="tool"
+              aria-pressed={liveStatus.followLatest}
               onClick={onToggleFollowLatest}
-              title="切换自动追踪最新生成 Token"
-              className={`rounded px-1.5 py-0.5 text-[9px] transition ${
-                liveStatus.followLatest
-                  ? "bg-cyan-500/25 text-cyan-200"
-                  : "bg-slate-800 text-slate-400 hover:text-slate-200"
-              }`}
+              title={t.followHint}
             >
-              Follow
+              {t.follow}
             </button>
-            <button
-              type="button"
-              onClick={onStopLiveDecode}
-              title="中止当前流式推理"
-              className="flex items-center gap-1 rounded bg-rose-500/25 px-1.5 py-0.5 text-[9px] text-rose-200 transition hover:bg-rose-500/40"
-            >
-              <Square className="h-2.5 w-2.5 fill-current" />
-              Stop
+            <button className="tool text-rose-300" onClick={onStopLiveDecode}>
+              <Square size={12} fill="currentColor" />
+              {t.stop}
             </button>
           </div>
         ) : (
-          <select
-            aria-label="选择样本 Trace"
-            value={customFileName ? "__custom__" : selectedSampleId}
-            onChange={(e) => {
-              if (e.target.value !== "__custom__") {
-                onSelectSample(e.target.value);
-              }
-            }}
-            className="h-8 max-w-[205px] truncate rounded border border-slate-700/75 bg-slate-900/90 px-2 font-mono text-[11px] text-slate-200 outline-none transition hover:border-slate-500 focus:border-cyan-400"
-          >
-            {SAMPLE_PRESETS.map((sample) => (
-              <option key={sample.id} value={sample.id}>
-                {sample.label}
-              </option>
-            ))}
-            {customFileName && (
-              <option value="__custom__">{customFileName}</option>
-            )}
-          </select>
+          <div className="relative">
+            <select
+              aria-label={t.sample}
+              value={customFileName ? "__custom__" : selectedSampleId}
+              onChange={(e) => onSelectSample(e.target.value)}
+              title={source ?? t.sample}
+              className="model-select"
+            >
+              {SAMPLE_PRESETS.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.model} ({t[s.kind]})
+                </option>
+              ))}
+              {customFileName && (
+                <option disabled value="__custom__">
+                  {source}
+                </option>
+              )}
+            </select>
+            <ChevronDown
+              size={14}
+              className="absolute right-2 top-2.5 pointer-events-none text-slate-400"
+            />
+          </div>
         )}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={handleFileChange}
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          title="加载本地 Trace JSON（也支持直接拖拽文件到窗口）"
-          className="flex h-8 items-center gap-1 rounded border border-slate-700/75 bg-slate-900/90 px-2 text-xs text-slate-200 transition hover:border-cyan-400/60 hover:bg-slate-800 hover:text-cyan-200"
+        <span
+          className="model-meta"
+          title={`${t.hiddenSize} · ${model.hidden_size} / v${trace.schema_version}`}
         >
-          <Upload className="h-3.5 w-3.5 text-cyan-400" />
-          <span className="hidden xl:inline">Load</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onExportJson}
-          disabled={trace.tokens.length === 0}
-          title="将当前 Trace 导出为 JSON 文件（支持离线回放）"
-          className="flex h-8 items-center gap-1 rounded border border-slate-700/75 bg-slate-900/90 px-2 text-xs text-slate-200 transition hover:border-emerald-400/60 hover:bg-slate-800 hover:text-emerald-200 disabled:opacity-40"
-        >
-          <Download className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="hidden xl:inline">Export</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenLiveDecode}
-          title="连接本地 PyTorch/HF 后端实时流式 Decode"
-          className="flex h-8 items-center gap-1.5 rounded border border-cyan-500/45 bg-cyan-500/15 px-2.5 text-xs text-cyan-200 transition hover:border-cyan-400/75 hover:bg-cyan-500/25"
-        >
-          <Radio className="h-3.5 w-3.5 text-cyan-400" />
-          <span className="hidden md:inline">Live Decode</span>
-        </button>
+          {architecture}
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            className="guide-toggle"
+            popoverTarget="reading-guide"
+            title={t.help}
+            aria-label={t.help}
+          >
+            <CircleHelp size={16} />
+          </button>
+          <div popover="auto" id="reading-guide">
+            <h2>{t.help}</h2>
+            <ol>
+              {t.guide.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          </div>
+          <LanguageSwitch />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={handleFileChange}
+          />
+          <button
+            className="tool"
+            onClick={() => fileInputRef.current?.click()}
+            title={t.loadHint}
+            aria-label={t.load}
+          >
+            <Upload size={14} />
+            <span className="hidden lg:inline">{t.load}</span>
+          </button>
+          <button
+            className="tool"
+            onClick={onExportJson}
+            title={t.exportHint}
+            aria-label={t.export}
+          >
+            <Download size={14} />
+            <span className="hidden lg:inline">{t.export}</span>
+          </button>
+          <button
+            className="tool primary"
+            onClick={onOpenLiveDecode}
+            title={t.liveHint}
+            disabled={liveStatus.active}
+          >
+            <Radio size={15} />
+            {t.live}
+          </button>
+        </div>
+      </div>
+      <div className="tokens-row">
+        <div className="instrument-scroll flex min-w-0 items-center flex-1 gap-2 overflow-x-auto">
+          <span className="eyebrow">{t.prompt}</span>
+          <div className="flex shrink-0">
+            {trace.prompt_tokens.map((tok, i) => (
+              <span
+                key={i}
+                title={`${t.prompt} #${i} · ID ${tok.token_id}`}
+                className="prompt-token"
+              >
+                {formatTokenDisplay(tok.token)}
+              </span>
+            ))}
+          </div>
+          <span className="text-slate-500">→</span>
+          <span className="eyebrow text-cyan-300">{t.decode}</span>
+          <div className="flex gap-1 shrink-0">
+            {tokens.map((tok, i) => (
+              <button
+                key={i}
+                ref={i === activeTokenIndex ? activeBtnRef : undefined}
+                onClick={() => onSelectToken(i)}
+                title={stepTitle(tok)}
+                aria-pressed={i === activeTokenIndex}
+                className="generated-token"
+              >
+                {formatTokenDisplay(tok.output_token.token)}
+                <span style={{ width: formatPct(tok.output_prob) }} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="shrink-0 text-xs text-slate-300 tabular-nums" title={stepTitle(active)}>
+          {t.token} {activeTokenIndex + 1} / {tokens.length}
+        </span>
       </div>
     </header>
   );

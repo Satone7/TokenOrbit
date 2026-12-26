@@ -20,7 +20,9 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
+from itertools import count
 
 import numpy as np
 
@@ -206,7 +208,7 @@ def _orthogonal_to(v: np.ndarray, against: list[np.ndarray]) -> np.ndarray:
 class _SyntheticVocabulary:
     """Deterministic structured vocabulary with correlated semantic neighborhoods in R^d."""
 
-    def __init__(self, dim: int, seed: int) -> None:
+    def __init__(self, dim: int, seed: int, prompt: str | None) -> None:
         self.dim = dim
         rng = np.random.default_rng(seed)
 
@@ -219,6 +221,19 @@ class _SyntheticVocabulary:
                 seen[cid] = ctok
         for tid, tok in DISTRACTOR_TOKENS:
             seen.setdefault(tid, tok)
+
+        # Mock tokenization preserves whitespace and the built-in vocabulary IDs.
+        # Only the last prompt token needs an embedding for the first decode step.
+        self.prompt = prompt or DEFAULT_PROMPT
+        ids = {piece: tid for tid, piece in seen.items()}
+        available = (tid for tid in count(1) if tid not in seen)
+        self.prompt_tokens: list[TokenRef] = []
+        for piece in re.findall(r"\s*\w+|\s*[^\w\s]|\s+$", self.prompt):
+            if piece not in ids:
+                ids[piece] = next(available)
+            self.prompt_tokens.append(TokenRef(token_id=ids[piece], token=piece))
+        last = self.prompt_tokens[-1]
+        seen[last.token_id] = last.token
 
         self.tokens: list[TokenRef] = [
             TokenRef(token_id=tid, token=tok) for tid, tok in sorted(seen.items())
@@ -380,10 +395,8 @@ class MockQwen4Adapter(BaseModelAdapter):
         rng = np.random.default_rng(seed)
         dim = self._hidden_size
         n_layers = self._num_layers
-        vocab = _SyntheticVocabulary(dim=dim, seed=seed + 101)
-
-        prompt_text = prompt if prompt is not None else DEFAULT_PROMPT
-        prompt_refs = [TokenRef(token_id=tid, token=tok) for tid, tok in DEFAULT_PROMPT_TOKENS]
+        vocab = _SyntheticVocabulary(dim=dim, seed=seed + 101, prompt=prompt)
+        prompt_refs = vocab.prompt_tokens
 
         # Build sequence of steps (cycle gracefully if user asks for > 12 tokens)
         steps: list[_StepSpec] = [
@@ -672,7 +685,7 @@ class MockQwen4Adapter(BaseModelAdapter):
         return RawSequenceTrace(
             trace_id=f"qwen4-35b-a3b-mock-seed{seed}",
             model=self.metadata,
-            prompt=prompt_text,
+            prompt=vocab.prompt,
             prompt_tokens=prompt_refs,
             generated_text="".join(generated_pieces),
             tokens=raw_tokens,
@@ -725,8 +738,8 @@ class MockDenseAdapter(BaseModelAdapter):
         del temperature, top_p
         rng = np.random.default_rng(seed)
         dim = self._hidden_size
-        vocab = _SyntheticVocabulary(dim=dim, seed=seed + 19)
-        prompt_refs = [TokenRef(token_id=tid, token=tok) for tid, tok in DEFAULT_PROMPT_TOKENS]
+        vocab = _SyntheticVocabulary(dim=dim, seed=seed + 19, prompt=prompt)
+        prompt_refs = vocab.prompt_tokens
         steps = [DEFAULT_DECODE_STEPS[i % len(DEFAULT_DECODE_STEPS)] for i in range(num_tokens)]
 
         raw_tokens: list[RawTokenTrace] = []
@@ -795,7 +808,7 @@ class MockDenseAdapter(BaseModelAdapter):
         return RawSequenceTrace(
             trace_id=f"dense-small-mock-seed{seed}",
             model=self.metadata,
-            prompt=prompt if prompt is not None else DEFAULT_PROMPT,
+            prompt=vocab.prompt,
             prompt_tokens=prompt_refs,
             generated_text="".join(generated_pieces),
             tokens=raw_tokens,

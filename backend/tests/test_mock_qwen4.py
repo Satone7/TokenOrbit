@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from adapters.cli import export_mock_trace
-from adapters.mock_qwen4 import MockDenseAdapter, MockQwen4Adapter
+from adapters.mock_qwen4 import DEFAULT_PROMPT_TOKENS, MockDenseAdapter, MockQwen4Adapter
 from core.schema import TraceDocument
 
 
@@ -18,7 +18,18 @@ def qwen4_trace() -> TraceDocument:
     return adapter.generate_trace(num_tokens=12, seed=42)
 
 
+@pytest.mark.parametrize("adapter", [MockQwen4Adapter(), MockDenseAdapter()])
+def test_mock_prompt_matches_first_decode_input(adapter: MockQwen4Adapter | MockDenseAdapter) -> None:
+    prompt = "One, two\n中文  词元"
+    init, steps = adapter.stream_raw_tokens(prompt=prompt, num_tokens=1)
+    assert "".join(ref.token for ref in init.prompt_tokens) == init.prompt == prompt
+    first = next(steps)
+    assert first.input_token == init.prompt_tokens[-1]
+    assert first.input_token.token == "  词元"
+
+
 def test_qwen4_architecture_and_hybrid_cadence(qwen4_trace: TraceDocument) -> None:
+    assert [(ref.token_id, ref.token) for ref in qwen4_trace.prompt_tokens] == DEFAULT_PROMPT_TOKENS
     model = qwen4_trace.model
     assert model.hidden_size == 2048
     assert model.num_layers == 40

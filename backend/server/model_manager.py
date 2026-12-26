@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import threading
 from collections import OrderedDict
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -60,11 +61,11 @@ def runtime_capabilities() -> dict[str, Any]:
     except Exception:
         pass
 
+    # Opening the dialog and starting a first decode can hit separate threads.
+    # Read package metadata without racing the lazy Transformers module import.
     try:
-        import transformers
-
-        info["transformers_version"] = str(transformers.__version__)
-    except Exception:
+        info["transformers_version"] = version("transformers")
+    except PackageNotFoundError:
         pass
 
     return info

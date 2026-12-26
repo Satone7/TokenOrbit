@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useRef, type PointerEvent } from "react";
 import type { TokenTrace } from "@shared/schema";
 import { VECTOR_COLORS } from "../constants/colors";
@@ -22,18 +23,12 @@ interface ChartConfig {
   formatValue: (v: number) => string;
 }
 
-export function SparklineCharts({
-  token,
-  activeLayerIdx,
-  onSelectLayer,
-}: SparklineChartsProps) {
+export function SparklineCharts({ token, activeLayerIdx, onSelectLayer }: SparklineChartsProps) {
+  const { t } = useI18n();
   const numPoints = token.layers.length + 1; // index 0 = h0, 1..L = L0..L-1
   const activePointIdx = activeLayerIdx + 1; // 0..L
 
-  const normValues = [
-    token.embedding.raw_norm,
-    ...token.layers.map((l) => l.raw_norm),
-  ];
+  const normValues = [token.embedding.raw_norm, ...token.layers.map((l) => l.raw_norm)];
   const maxNorm = Math.max(...normValues, 1);
 
   const cosValues = [
@@ -45,7 +40,7 @@ export function SparklineCharts({
   const charts: ChartConfig[] = [
     {
       id: "raw_norm",
-      title: "Raw L2 Norm ‖h‖₂",
+      title: t.norm,
       unit: "",
       values: normValues,
       minVal: 0,
@@ -56,7 +51,7 @@ export function SparklineCharts({
     },
     {
       id: "cosine",
-      title: "Cosine → Final State",
+      title: t.similarity,
       unit: "",
       values: cosValues,
       minVal: Math.max(-1, minCos - 0.05),
@@ -71,9 +66,7 @@ export function SparklineCharts({
   const qsaPointIndices = token.layers
     .filter((l) => l.attn_type === "qsa")
     .map((l) => l.layer_idx + 1);
-  const plePointIndices = token.layers
-    .filter((l) => l.has_ple)
-    .map((l) => l.layer_idx + 1);
+  const plePointIndices = token.layers.filter((l) => l.has_ple).map((l) => l.layer_idx + 1);
 
   return (
     <div className="space-y-2.5">
@@ -119,10 +112,8 @@ function SingleSparkline({
   const plotH = height - padTop - padBottom;
   const spanY = Math.max(config.maxVal - config.minVal, 1e-6);
 
-  const xOf = (idx: number) =>
-    padX + (numPoints <= 1 ? 0 : (idx / (numPoints - 1)) * plotW);
-  const yOf = (val: number) =>
-    padTop + (1 - (val - config.minVal) / spanY) * plotH;
+  const xOf = (idx: number) => padX + (numPoints <= 1 ? 0 : (idx / (numPoints - 1)) * plotW);
+  const yOf = (val: number) => padTop + (1 - (val - config.minVal) / spanY) * plotH;
 
   const polylinePts = config.values
     .map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`)
@@ -142,24 +133,40 @@ function SingleSparkline({
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / Math.max(rect.width, 1);
+    const relX = (((e.clientX - rect.left) * width) / Math.max(rect.width, 1) - padX) / plotW;
     const normX = Math.max(0, Math.min(1, relX));
     const idx = Math.round(normX * (numPoints - 1));
     onSelectPoint(idx);
   };
 
   return (
-    <div className="rounded-lg border border-slate-800/90 bg-slate-950/65 p-2">
-      <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
+    <div className="spark">
+      <div className="mb-1 flex items-center justify-between text-[11px]">
         <span className="text-slate-400">{config.title}</span>
-        <span className="tabular-nums text-slate-200">
-          {config.formatValue(activeVal)}
-        </span>
+        <span className="tabular-nums text-slate-200">{config.formatValue(activeVal)}</span>
       </div>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
-        className="h-[62px] w-full cursor-crosshair select-none"
+        className="h-[46px] w-full cursor-crosshair select-none touch-none"
+        preserveAspectRatio="none"
+        role="slider"
+        tabIndex={0}
+        aria-label={config.title}
+        aria-valuemin={0}
+        aria-valuemax={numPoints - 1}
+        aria-valuenow={clampedActive}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            onSelectPoint(
+              Math.min(numPoints - 1, Math.max(0, clampedActive + (e.key === "ArrowLeft" ? -1 : 1)))
+            );
+          }
+        }}
+        onLostPointerCapture={() => {
+          draggingRef.current = false;
+        }}
         onPointerDown={(e) => {
           draggingRef.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);

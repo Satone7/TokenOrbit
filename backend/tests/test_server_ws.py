@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import sys
+from importlib.metadata import version
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from adapters.hf_transformers import HFTransformersAdapter
 from core.schema import TokenTrace, TraceDocument
 from server.app import create_app
-from server.model_manager import ModelManager, scan_local_hf_cache
+from server.model_manager import ModelManager, runtime_capabilities, scan_local_hf_cache
 from tests.test_hf_adapter import TinyQwen4HybridForCausalLM, TinyTokenizer
 
 
@@ -26,6 +29,11 @@ def _build_test_client_with_hf() -> tuple[TestClient, ModelManager]:
     manager.register_instance("local/tiny-qwen4-hybrid", toy_adapter)
     app = create_app(model_manager=manager)
     return TestClient(app), manager
+
+
+def test_runtime_probe_needs_no_transformers_import(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "transformers", None)
+    assert runtime_capabilities()["transformers_version"] == version("transformers")
 
 
 def test_list_models_endpoint_and_local_cache_scan(tmp_path: Path) -> None:

@@ -65,7 +65,14 @@ $$
 | **MoE FFN / Dense MLP** (`delta_ffn`) | 翠绿 `#10b981` | 非线性语义精炼与候选词消歧；右侧 Inspector 在 MoE 层展示 **256 槽 16×16 专家激活矩阵**与 Top-8 路由权重 |
 | **Split MoE（开启拆分）** | 共享专家青碧 `#2dd4bf` + 路由专家亮绿 `#4ade80` | 将单条 FFN 矢量拆成首尾相接的两段子箭头，直观比较共享基线与稀疏路由的方向贡献 |
 | **浅层 PLE 注入** (`delta_ple`) | 紫罗兰 `#a855f7` | 时间轴带紫色刻度；在 Mock Qwen4 中重点突出 **Layer 2 PLE 跃迁**，将残差快速推离输入词嵌入邻域 |
-| **起点与词表锚点** | 起点冰青菱形 `h₀`；`TOP-1` 金星 `#facc15`、`TOP-2` 珊瑚 `#fb7185`、`IN` 天蓝 `#38bdf8` | 结合 Logit Lens Top-5 概率条与 Shannon 熵观察预测收敛过程 |
+| **起点与词表锚点** | `h₀` 与输入词使用冰蓝信标，首选词使用金色呼吸环 `#facc15`，次选词使用珊瑚色轨道环 `#fb7185` | 结合 Logit Lens Top-5 概率条与 Shannon 熵观察预测收敛过程 |
+
+### 第一次观察轨迹
+
+1. 顶栏的 **中文 / EN** 可切换语言，首次打开跟随浏览器，以后记住上次选择。问号按钮可以随时打开阅读指南。
+2. 选择生成词元，在球体上方查看输入词、实际输出词及其概率。点击播放，从词嵌入 `h₀` 开始按子步观察。层号从 0 开始。
+3. 拖动旋转、滚轮缩放，或选择正视、顶视。**聚焦** 会放大并跟随当前子步。点击向量或右侧趋势图可跳转，拖动相机会退出跟随。
+4. 右侧的范数、余弦相似度和逐层预测（Logit Lens）取自该层输出或初始嵌入。金色锚点表示最终概率最高的候选词，采样时实际输出可能与之不同。
 
 > **常用快捷键**：`Space` 播放/暂停 · `←` / `→` 单子步前后进 · `[` / `]` 切换 Token · `R` 重置 3D 相机视角
 
@@ -84,10 +91,12 @@ make install
 make dev
 ```
 
-启动后访问前端 `http://localhost:5173`（Vite 已自动将 `/api`、`/health` 与 `/ws` 代理至本地 FastAPI `:8000`）：
-- 默认加载 `Qwen4-35B-A3B Mock (40L · 12 tok)` 样本；
-- 右上角样本菜单可一键切换对比真实捕获的 `Qwen2.5-0.5B-Instruct (Real PyTorch)` Dense 轨迹；
-- 点击 **Live Decode** 可直连本机 PyTorch/HF 后端，通过 `WS /ws/v1/trace` 实时观看每个新生成 Token 的 3D 残差轨迹生长，并可点击 **Export** 一键导出为 JSON 离线复盘。
+启动后访问 `http://localhost:5173`。Vite 已将 `/api`、`/health` 与 `/ws` 代理至本地 FastAPI `:8000`。
+
+- 默认加载 `Qwen4-35B-A3B` 模拟样本，含 40 层和 12 个生成词元。
+- 顶部样本菜单可切换至 PyTorch 实测的 `Qwen2.5-0.5B-Instruct` 稠密模型轨迹。
+- 点击 **实时解码 / Live Decode**，通过 `/ws/v1/trace` 观察本机 PyTorch 模型逐词生成的 3D 轨迹。点击 **导出 / Export** 可保存 JSON 文件，供离线回放。
+- 使用模拟引擎时，自定义提示词会决定第一个解码步骤的输入词元，后续生成内容使用预设序列。
 
 ### 2. 纯静态离线模式（无需启动后端）
 
@@ -95,7 +104,7 @@ make dev
 cd frontend && npm install && npm run dev
 ```
 
-支持通过顶部 **Load** 按钮或直接将任意符合 `Trace JSON v1.0.0` 协议的文件拖拽到浏览器窗口中查看。
+支持通过顶部 **导入 / Import** 按钮或直接将任意符合 `Trace JSON v1.0.0` 协议的文件拖拽到浏览器窗口中查看。
 
 ---
 
@@ -163,13 +172,14 @@ TokenOrbit/
 │   ├── server/
 │   │   ├── model_manager.py        # LRU 模型缓存、硬件能力探测与本地 HF 缓存扫描
 │   │   └── app.py                  # FastAPI REST + WS /ws/v1/trace 流式推送
-│   └── tests/                      # 33 项 pytest 数学、Hook 与 WS 集成测试
+│   └── tests/                      # pytest 数学、Hook 与 WS 集成测试
 └── frontend/                       # Vite 6 + React 19 + TypeScript + Tailwind v4 + Three.js (R3F/Drei)
     ├── public/samples/
     │   ├── qwen4-35b-mock.json     # 40 层 12 Token Qwen4-35B-A3B 合成样本
     │   └── real-qwen-smoke.json    # 真实 Qwen2.5-0.5B-Instruct 24 层 8 Token 实测样本
     └── src/
-        ├── components/Scene3D/     # 3D 球面坐标、精确矢量箭头、词表星标、幽灵轨迹与 2D 投影标注
+        ├── i18n/                   # 中英文案、界面语言偏好和动态标签
+        ├── components/Scene3D/     # 全息球面、实例化矢量、词表信标、幽灵轨迹与标签避让
         └── components/             # TopTokenStrip、LeftControlPanel、RightInspectorPanel、BottomTimelineBar、LiveDecodeModal
 ```
 
@@ -188,6 +198,6 @@ TokenOrbit/
 ## 开发与测试
 
 ```bash
-# 运行全量后端 pytest（33 项）+ 前端 TypeScript 类型检查与生产构建
+# 运行全量后端 pytest+ 前端 TypeScript 类型检查与生产构建
 make test
 ```

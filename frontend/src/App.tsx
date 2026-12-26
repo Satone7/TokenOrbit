@@ -1,17 +1,8 @@
+import { LanguageSwitch, useI18n } from "./i18n";
+import type { ErrorKey } from "./i18n/messages";
 import { AlertTriangle, FileJson, X } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from "react";
-import {
-  TRACE_SCHEMA_VERSION,
-  type ProjectionMode,
-  type TraceDocument,
-} from "@shared/schema";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { TRACE_SCHEMA_VERSION, type ProjectionMode, type TraceDocument } from "@shared/schema";
 import { BottomTimelineBar } from "./components/BottomTimelineBar";
 import { LeftControlPanel } from "./components/LeftControlPanel";
 import { LiveDecodeModal } from "./components/LiveDecodeModal";
@@ -25,13 +16,11 @@ import {
   type LiveStreamStatus,
   type WsTraceMessage,
 } from "./types/liveApi";
-import {
-  DEFAULT_VISIBILITY,
-  type LayerVisibilityState,
-} from "./types/visualizer";
+import { DEFAULT_VISIBILITY, type LayerVisibilityState } from "./types/visualizer";
 import {
   buildTimelineSteps,
   getStepIndexForLayer,
+  tokenError,
   validateTraceDocument,
 } from "./utils/traceTimeline";
 
@@ -44,26 +33,39 @@ const INITIAL_LIVE_STATUS: LiveStreamStatus = {
   followLatest: true,
 };
 
+interface Problem {
+  key: ErrorKey;
+  detail?: string;
+  index?: number;
+}
+
 export function App() {
+  const { t } = useI18n();
+  const requestId = useRef(0);
   const [trace, setTrace] = useState<TraceDocument | null>(null);
   const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [selectedSampleId, setSelectedSampleId] = useState<string>(
-    SAMPLE_PRESETS[0].id
-  );
+  const [error, setErrorMsg] = useState<Problem | null>(null);
+  const errorMsg = error
+    ? [
+        t.errors[error.key],
+        error.index !== undefined ? `${t.token} #${error.index + 1}` : "",
+        error.key === "decode" ? null : error.detail,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
+  const [selectedSampleId, setSelectedSampleId] = useState<string>(SAMPLE_PRESETS[0].id);
   const [customFileName, setCustomFileName] = useState<string | null>(null);
 
   const [activeTokenIndex, setActiveTokenIndex] = useState(0);
-  const [projectionMode, setProjectionMode] =
-    useState<ProjectionMode>("semantic_target");
+  const [projectionMode, setProjectionMode] = useState<ProjectionMode>("semantic_target");
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [hoveredStepIndex, setHoveredStepIndex] = useState<number | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<PlaybackSpeed>(1);
   const [progressiveMode, setProgressiveMode] = useState(false);
-  const [visibility, setVisibility] =
-    useState<LayerVisibilityState>(DEFAULT_VISIBILITY);
+  const [visibility, setVisibility] = useState<LayerVisibilityState>(DEFAULT_VISIBILITY);
 
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
@@ -76,8 +78,7 @@ export function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const followLatestRef = useRef(true);
   const liveDraftRef = useRef<TraceDocument | null>(null);
-  const [liveStatus, setLiveStatus] =
-    useState<LiveStreamStatus>(INITIAL_LIVE_STATUS);
+  const [liveStatus, setLiveStatus] = useState<LiveStreamStatus>(INITIAL_LIVE_STATUS);
 
   const closeActiveSocket = useCallback(() => {
     if (wsRef.current) {
@@ -87,10 +88,7 @@ export function App() {
       sock.onmessage = null;
       sock.onerror = null;
       sock.onclose = null;
-      if (
-        sock.readyState === WebSocket.OPEN ||
-        sock.readyState === WebSocket.CONNECTING
-      ) {
+      if (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING) {
         sock.close(1000, "Client stopped stream");
       }
     }
@@ -103,50 +101,45 @@ export function App() {
     };
   }, [closeActiveSocket]);
 
-  const applyTraceDocument = useCallback(
-    (doc: TraceDocument, customName: string | null) => {
-      setTrace(doc);
-      setCustomFileName(customName);
-      setErrorMsg(null);
-      setIsPlaying(false);
-      setHoveredStepIndex(null);
-      const initialProj = doc.available_projections.includes(
-        doc.default_projection
-      )
-        ? doc.default_projection
-        : doc.available_projections[0] ?? "semantic_target";
-      setProjectionMode(initialProj);
-      setActiveTokenIndex(0);
-      const initialSteps = buildTimelineSteps(doc.tokens[0], initialProj);
-      setActiveStepIndex(Math.max(0, initialSteps.length - 1));
-    },
-    []
-  );
+  const applyTraceDocument = useCallback((doc: TraceDocument, customName: string | null) => {
+    setTrace(doc);
+    setCameraResetCounter((c) => c + 1);
+    setCustomFileName(customName);
+    setErrorMsg(null);
+    setIsPlaying(false);
+    setHoveredStepIndex(null);
+    const initialProj = doc.available_projections.includes(doc.default_projection)
+      ? doc.default_projection
+      : (doc.available_projections[0] ?? "semantic_target");
+    setProjectionMode(initialProj);
+    setActiveTokenIndex(0);
+    const initialSteps = buildTimelineSteps(doc.tokens[0], initialProj);
+    setActiveStepIndex(Math.max(0, initialSteps.length - 1));
+  }, []);
 
   // Load sample preset by ID
   const loadSamplePreset = useCallback(
     async (sampleId: string) => {
       closeActiveSocket();
-      const preset =
-        SAMPLE_PRESETS.find((s) => s.id === sampleId) ?? SAMPLE_PRESETS[0];
+      const preset = SAMPLE_PRESETS.find((s) => s.id === sampleId) ?? SAMPLE_PRESETS[0];
       setLoading(true);
       setErrorMsg(null);
-      setSelectedSampleId(preset.id);
+      const request = ++requestId.current;
       try {
         const res = await fetch(preset.url);
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} 加载 ${preset.url} 失败`);
-        }
-        const json: unknown = await res.json();
-        const checked = validateTraceDocument(json);
+        if (!res.ok) throw new Error();
+        const checked = validateTraceDocument(await res.json());
+        if (request !== requestId.current) return;
         if (!checked.ok) {
-          throw new Error(checked.error);
+          setErrorMsg({ key: checked.error, index: checked.index });
+          return;
         }
+        setSelectedSampleId(preset.id);
         applyTraceDocument(checked.doc, null);
-      } catch (err: unknown) {
-        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } catch {
+        if (request === requestId.current) setErrorMsg({ key: "sample" });
       } finally {
-        setLoading(false);
+        if (request === requestId.current) setLoading(false);
       }
     },
     [applyTraceDocument, closeActiveSocket]
@@ -160,25 +153,20 @@ export function App() {
   const handleLoadLocalFile = useCallback(
     async (file: File) => {
       closeActiveSocket();
+      const request = ++requestId.current;
+      setLoading(false);
       try {
         const text = await file.text();
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          setErrorMsg(`文件 "${file.name}" 不是合法的 JSON 格式。`);
-          return;
-        }
-        const checked = validateTraceDocument(parsed);
+        if (request !== requestId.current) return;
+        const checked = validateTraceDocument(JSON.parse(text));
         if (!checked.ok) {
-          setErrorMsg(`Trace 校验失败 (${file.name})：${checked.error}`);
+          setErrorMsg({ key: checked.error, detail: file.name, index: checked.index });
           return;
         }
-        applyTraceDocument(checked.doc, `Local: ${file.name}`);
-      } catch (err: unknown) {
-        setErrorMsg(
-          `读取文件失败：${err instanceof Error ? err.message : String(err)}`
-        );
+        applyTraceDocument(checked.doc, file.name);
+      } catch (err) {
+        if (request === requestId.current)
+          setErrorMsg({ key: err instanceof SyntaxError ? "json" : "read", detail: file.name });
       }
     },
     [applyTraceDocument, closeActiveSocket]
@@ -209,6 +197,8 @@ export function App() {
       setHoveredStepIndex(null);
       setLiveModalOpen(false);
 
+      requestId.current++;
+      setLoading(false);
       followLatestRef.current = params.followLatest;
       liveDraftRef.current = null;
 
@@ -218,19 +208,16 @@ export function App() {
         connecting: true,
         receivedCount: 0,
         targetCount: params.max_new_tokens,
-        modelName:
-          params.adapter === "hf" ? params.model_id : params.adapter,
+        modelName: params.adapter === "hf" ? params.model_id : params.adapter,
         followLatest: params.followLatest,
       });
 
       let ws: WebSocket;
       try {
         ws = new WebSocket(wsTraceUrl);
-      } catch (err: unknown) {
+      } catch {
         setLiveStatus(INITIAL_LIVE_STATUS);
-        setErrorMsg(
-          `无法创建 WebSocket 连接 (${wsTraceUrl})：${err instanceof Error ? err.message : String(err)}`
-        );
+        setErrorMsg({ key: "connect", detail: wsTraceUrl });
         return;
       }
       wsRef.current = ws;
@@ -253,15 +240,23 @@ export function App() {
         );
       };
 
+      const failStream = (key: ErrorKey, detail?: string) => {
+        setErrorMsg({ key, detail });
+        closeActiveSocket();
+      };
+
       ws.onmessage = (event: MessageEvent<string>) => {
         let msg: WsTraceMessage;
         try {
           msg = JSON.parse(event.data) as WsTraceMessage;
         } catch {
-          return;
+          return failStream("protocol");
         }
+        if (!msg || !msg.type) return failStream("protocol");
 
         if (msg.type === "init") {
+          if (!msg.model || typeof msg.model.name !== "string" || !Array.isArray(msg.prompt_tokens))
+            return failStream("protocol");
           liveDraftRef.current = {
             schema_version: TRACE_SCHEMA_VERSION,
             trace_id: msg.trace_id,
@@ -272,15 +267,10 @@ export function App() {
             generated_text: "",
             normalization: params.normalization,
             default_projection: params.default_projection,
-            available_projections: [
-              "semantic_target",
-              "global_pca",
-              "layer_pca",
-            ],
+            available_projections: ["semantic_target", "global_pca", "layer_pca"],
             global_projections: {},
             tokens: [],
           };
-          setProjectionMode(params.default_projection);
           setLiveStatus((prev) => ({
             ...prev,
             connecting: false,
@@ -288,21 +278,34 @@ export function App() {
           }));
         } else if (msg.type === "token") {
           const draft = liveDraftRef.current;
-          if (!draft) return;
+          if (
+            !draft ||
+            tokenError(
+              msg.token,
+              draft.tokens.length,
+              draft.model?.num_layers,
+              draft.available_projections
+            )
+          )
+            return failStream("protocol");
           const nextTokens = [...draft.tokens, msg.token];
           const updated: TraceDocument = {
             ...draft,
-            generated_text: nextTokens
-              .map((t) => t.output_token.token)
-              .join(""),
+            generated_text: nextTokens.map((t) => t.output_token.token).join(""),
             global_projections: {
               global_pca: msg.token.projections.global_pca.metadata,
             },
             tokens: nextTokens,
           };
+          const checked = draft.tokens.length ? null : validateTraceDocument(updated);
+          if (checked && !checked.ok) return failStream(checked.error);
+          if (!draft.tokens.length) {
+            setProjectionMode(params.default_projection);
+            setCameraResetCounter((c) => c + 1);
+          }
           liveDraftRef.current = updated;
           setTrace(updated);
-          setCustomFileName(`Live: ${updated.model.name}`);
+          setCustomFileName(updated.model.name);
           setLiveStatus((prev) => ({
             ...prev,
             connecting: false,
@@ -311,56 +314,40 @@ export function App() {
 
           const newTokenIdx = nextTokens.length - 1;
           if (followLatestRef.current || newTokenIdx === 0) {
+            setHoveredStepIndex(null);
             setActiveTokenIndex(newTokenIdx);
-            const stepsForTok = buildTimelineSteps(
-              msg.token,
-              params.default_projection
-            );
+            const stepsForTok = buildTimelineSteps(msg.token, params.default_projection);
             setActiveStepIndex(Math.max(0, stepsForTok.length - 1));
           }
         } else if (msg.type === "complete") {
           // Swap in final authoritative TraceDocument (unified fixed global_pca)
           // while preserving the user's current projectionMode, visibility, camera & token index
-          liveDraftRef.current = msg.trace;
-          setTrace(msg.trace);
-          setCustomFileName(`Live: ${msg.trace.model.name}`);
-          setLiveStatus((prev) => ({
-            ...prev,
-            active: false,
-            connecting: false,
-            receivedCount: msg.trace.tokens.length,
-          }));
+          const checked = validateTraceDocument(msg.trace);
+          if (!checked.ok) return failStream(checked.error);
+          if (!liveDraftRef.current?.tokens.length) {
+            applyTraceDocument(checked.doc, checked.doc.model.name);
+          } else {
+            setTrace(checked.doc);
+            setProjectionMode((mode) =>
+              checked.doc.available_projections.includes(mode)
+                ? mode
+                : checked.doc.default_projection
+            );
+            setActiveTokenIndex((i) => Math.min(i, checked.doc.tokens.length - 1));
+          }
           closeActiveSocket();
         } else if (msg.type === "error") {
-          setErrorMsg(`Live Decode 错误：${msg.message}`);
-          closeActiveSocket();
+          failStream("decode", String(msg.message));
+        } else {
+          failStream("protocol");
         }
       };
-
-      ws.onerror = () => {
-        setErrorMsg(
-          `WebSocket 连接异常 (${wsTraceUrl})，请确认 FastAPI 后端已启动。`
-        );
-        closeActiveSocket();
-      };
-
+      ws.onerror = () => failStream("connect", wsTraceUrl);
       ws.onclose = (ev: CloseEvent) => {
-        if (wsRef.current === ws) {
-          wsRef.current = null;
-          setLiveStatus((prev) => ({
-            ...prev,
-            active: false,
-            connecting: false,
-          }));
-          if (ev.code !== 1000 && ev.code !== 1005) {
-            setErrorMsg(
-              (prev) => prev ?? `WebSocket 已断开 (code=${ev.code})。`
-            );
-          }
-        }
+        if (wsRef.current === ws) failStream("disconnected", `WebSocket ${ev.code}`);
       };
     },
-    [closeActiveSocket]
+    [applyTraceDocument, closeActiveSocket]
   );
 
   const handleToggleFollowLatest = useCallback(() => {
@@ -381,10 +368,7 @@ export function App() {
     return buildTimelineSteps(activeToken, projectionMode);
   }, [activeToken, projectionMode]);
 
-  const clampedStepIndex = Math.min(
-    activeStepIndex,
-    Math.max(timelineSteps.length - 1, 0)
-  );
+  const clampedStepIndex = Math.min(activeStepIndex, Math.max(timelineSteps.length - 1, 0));
   const activeStep = timelineSteps[clampedStepIndex] ?? null;
 
   const handleSelectToken = useCallback(
@@ -394,13 +378,8 @@ export function App() {
       setActiveTokenIndex(bounded);
       setIsPlaying(false);
       setHoveredStepIndex(null);
-      const nextSteps = buildTimelineSteps(
-        trace.tokens[bounded],
-        projectionMode
-      );
-      setActiveStepIndex((prev) =>
-        Math.min(prev, Math.max(0, nextSteps.length - 1))
-      );
+      const nextSteps = buildTimelineSteps(trace.tokens[bounded], projectionMode);
+      setActiveStepIndex((prev) => Math.min(prev, Math.max(0, nextSteps.length - 1)));
     },
     [trace, projectionMode]
   );
@@ -416,16 +395,12 @@ export function App() {
   );
 
   const handleTogglePlay = useCallback(() => {
-    setIsPlaying((prev) => {
-      if (!prev) {
-        setProgressiveMode(true);
-        setActiveStepIndex((curr) =>
-          curr >= timelineSteps.length - 1 ? 0 : curr
-        );
-      }
-      return !prev;
-    });
-  }, [timelineSteps.length]);
+    if (!isPlaying) {
+      setProgressiveMode(true);
+      setActiveStepIndex((curr) => (curr >= timelineSteps.length - 1 ? 0 : curr));
+    }
+    setIsPlaying(!isPlaying);
+  }, [isPlaying, timelineSteps.length]);
 
   const handleSelectLayer = useCallback(
     (layerIdx: number) => {
@@ -435,12 +410,9 @@ export function App() {
     [timelineSteps]
   );
 
-  const handleToggleVisibility = useCallback(
-    (key: keyof LayerVisibilityState) => {
-      setVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
-    },
-    []
-  );
+  const handleToggleVisibility = useCallback((key: keyof LayerVisibilityState) => {
+    setVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
 
   const handleResetCamera = useCallback(() => {
     setCameraResetCounter((c) => c + 1);
@@ -449,53 +421,57 @@ export function App() {
   // Playback timer
   useEffect(() => {
     if (!isPlaying || timelineSteps.length <= 1) return;
-    const intervalMs = Math.max(45, Math.round(280 / speed));
-    const timer = window.setInterval(() => {
-      setActiveStepIndex((prev) => {
-        if (prev >= timelineSteps.length - 1) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, speed, timelineSteps.length]);
+    if (activeStepIndex >= timelineSteps.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setActiveStepIndex((prev) => prev + 1), 280 / speed);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, activeStepIndex, speed, timelineSteps.length]);
 
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
       if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT")
-      ) {
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        liveModalOpen ||
+        document.getElementById("reading-guide")?.getClientRects().length ||
+        !activeStep
+      )
         return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target instanceof Element &&
+        (target.closest(
+          "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=slider]"
+        ) ||
+          (e.code === "Space" && target.closest("button,summary,a[href]")))
+      )
+        return;
+      if (e.repeat && (e.code === "Space" || e.key.toLowerCase() === "r")) return;
 
-      if (e.code === "Space" && !liveModalOpen) {
+      if (e.code === "Space") {
         e.preventDefault();
         handleTogglePlay();
-      } else if (e.key === "ArrowRight" && !liveModalOpen) {
+      } else if (e.key === "ArrowRight") {
         e.preventDefault();
         handleStepDelta(1);
-      } else if (e.key === "ArrowLeft" && !liveModalOpen) {
+      } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         handleStepDelta(-1);
-      } else if (e.key === "[" && !liveModalOpen) {
+      } else if (e.key === "[") {
         e.preventDefault();
         handleSelectToken(activeTokenIndex - 1);
-      } else if (e.key === "]" && !liveModalOpen) {
+      } else if (e.key === "]") {
         e.preventDefault();
         handleSelectToken(activeTokenIndex + 1);
-      } else if ((e.key === "r" || e.key === "R") && !liveModalOpen) {
+      } else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
         handleResetCamera();
-      } else if (e.key === "Escape" && liveModalOpen) {
-        setLiveModalOpen(false);
       }
     };
 
@@ -503,6 +479,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeTokenIndex,
+    activeStep,
     handleResetCamera,
     handleSelectToken,
     handleStepDelta,
@@ -546,7 +523,7 @@ export function App() {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[#060913] font-mono text-sm text-cyan-300">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-cyan-500/30 border-t-cyan-400" />
-        <div>Loading TokenOrbit Residual Stream...</div>
+        <div>{t.loading}</div>
       </div>
     );
   }
@@ -555,16 +532,28 @@ export function App() {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-[#060913] p-6 text-center">
         <AlertTriangle className="h-8 w-8 text-rose-400" />
-        <div className="font-mono text-sm text-rose-200">
-          {errorMsg ?? "未能加载任何有效的 Trace 数据。"}
-        </div>
+        <div className="font-mono text-sm text-rose-200">{errorMsg ?? t.errors.empty}</div>
         <button
           type="button"
           onClick={() => void loadSamplePreset(SAMPLE_PRESETS[0].id)}
           className="rounded-md border border-cyan-500/50 bg-cyan-500/15 px-4 py-2 font-mono text-xs text-cyan-200 hover:bg-cyan-500/25"
         >
-          重试加载默认样本
+          {t.retry}
         </button>
+        <LanguageSwitch />
+        <label className="tool cursor-pointer">
+          {t.load}
+          <input
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleLoadLocalFile(file);
+              e.target.value = "";
+            }}
+          />
+        </label>
       </div>
     );
   }
@@ -590,18 +579,33 @@ export function App() {
         onSelectSample={(id) => void loadSamplePreset(id)}
         onUploadFile={(file) => void handleLoadLocalFile(file)}
         onExportJson={handleExportJson}
-        onOpenLiveDecode={() => setLiveModalOpen(true)}
+        onOpenLiveDecode={() => {
+          setIsPlaying(false);
+          setLiveModalOpen(true);
+        }}
         onStopLiveDecode={closeActiveSocket}
         onToggleFollowLatest={handleToggleFollowLatest}
       />
 
       {/* Error Toast */}
       {errorMsg && (
-        <div className="absolute top-16 left-1/2 z-40 flex max-w-lg -translate-x-1/2 items-center gap-2 rounded-lg border border-rose-500/60 bg-rose-950/92 px-3.5 py-2 text-xs text-rose-100 shadow-2xl backdrop-blur-md">
+        <div
+          role="alert"
+          className="absolute top-16 left-1/2 z-40 flex max-w-lg -translate-x-1/2 items-center gap-2 rounded-lg border border-rose-500/60 bg-rose-950/92 px-3.5 py-2 text-xs text-rose-100 shadow-2xl backdrop-blur-md"
+        >
           <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span className="flex-1">{errorMsg}</span>
+          <div className="flex-1 break-words max-h-44 overflow-y-auto">
+            {errorMsg}
+            {error?.key === "decode" && error.detail && (
+              <details className="mt-1">
+                <summary>{t.diagnostic}</summary>
+                <pre className="whitespace-pre-wrap select-text">{error.detail}</pre>
+              </details>
+            )}
+          </div>
           <button
             type="button"
+            aria-label={t.close}
             onClick={() => setErrorMsg(null)}
             className="rounded p-0.5 text-rose-300 hover:bg-rose-900/70"
           >
@@ -611,7 +615,7 @@ export function App() {
       )}
 
       {/* Main 3D Viewport + Floating Left/Right Instrument Panels */}
-      <main className="relative min-h-0 flex-1 overflow-hidden">
+      <main className="workspace" data-left={!leftCollapsed} data-right={!rightCollapsed}>
         <ResidualSceneCanvas
           trace={trace}
           activeTokenIndex={activeTokenIndex}
@@ -678,12 +682,8 @@ export function App() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-cyan-400/75 bg-[#0b101d]/95 px-10 py-8 shadow-[0_0_40px_rgba(56,189,248,0.25)]">
             <FileJson className="h-10 w-10 text-cyan-400" />
-            <div className="text-base font-medium text-cyan-100">
-              释放文件以加载 TokenOrbit Trace JSON
-            </div>
-            <div className="font-mono text-xs text-slate-400">
-              支持 Schema v1.0.0（Qwen4 Hybrid MoE+PLE 及标准 Dense 模型）
-            </div>
+            <div className="text-base font-medium text-cyan-100">{t.drop}</div>
+            <div className="font-mono text-xs text-slate-400">{t.supported}</div>
           </div>
         </div>
       )}

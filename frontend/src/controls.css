@@ -1,0 +1,123 @@
+:root {
+  color-scheme: dark;
+  --surface: #0a1220;
+  --line: #203047;
+  --muted: #9aaec6;
+  --cyan: #67e8f9;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+svg:focus-visible {
+  outline: 2px solid #5ee4fa;
+  outline-offset: 2px;
+}
+button {
+  transition:
+    color 0.14s,
+    background 0.14s,
+    border-color 0.14s;
+}
+.tool,
+.model-select,
+.transport,
+.segmented {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 1px solid #29384d;
+  border-radius: 7px;
+  font-size: 12px;
+  padding-inline: 11px;
+  color: #c7d6e9;
+  background: #101b2c;
+  white-space: nowrap;
+}
+.tool:hover:not(:disabled),
+.model-select:hover,
+.transport:hover:not(:disabled) {
+  color: #fff;
+  border-color: #456580;
+  background: #172a3d;
+}
+.tool.primary,
+.tool[aria-pressed="true"],
+.tool.primary:hover:not(:disabled) {
+  background: #0b3043;
+  border-color: #21617d;
+  color: #a5f3fc;
+}
+.tool.primary:hover:not(:disabled) {
+  background: #13445a;
+}
+.segmented {
+  padding: 2px;
+  gap: 2px;
+  background: #060e1b;
+  border-color: #243449;
+}
+.segmented button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+  border-radius: 5px;
+  padding-inline: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #9eb2ca;
+}
+.segmented button:hover:not(:disabled) {
+  background: #18283a;
+  color: white;
+}
+.segmented button[aria-pressed="true"],
+.engine[aria-pressed="true"],
+.model-list button[aria-pressed="true"] {
+  color: #a5f3fc;
+  background: #0c3245;
+  box-shadow: inset 0 0 0 1px #235871;
+}
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 7px color-mix(in srgb, currentColor 34%, transparent);
+  flex-shrink: 0;
+}
+.eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+:lang(zh) .eyebrow {
+  letter-spacing: 0.045em;
+  font-size: 11px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

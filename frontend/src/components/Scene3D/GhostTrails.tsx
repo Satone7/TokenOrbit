@@ -1,16 +1,10 @@
+import { Beacon } from "./Beacon";
 import { Line } from "@react-three/drei";
 import { memo, useMemo } from "react";
 import type { ProjectionMode, TokenTrace, Vec3 } from "@shared/schema";
 import { scaleVec3 } from "../../utils/traceTimeline";
 
-const GHOST_PALETTE = [
-  "#38bdf8",
-  "#818cf8",
-  "#2dd4bf",
-  "#a78bfa",
-  "#60a5fa",
-  "#34d399",
-];
+const GHOST_PALETTE = ["#38bdf8", "#818cf8", "#2dd4bf", "#a78bfa", "#60a5fa", "#34d399"];
 
 export interface GhostTrailsProps {
   tokens: TokenTrace[];
@@ -59,29 +53,16 @@ export const GhostTrails = memo(function GhostTrails({
             color={trail.color}
             lineWidth={1.0}
             transparent
+            depthWrite={false}
             opacity={0.18}
           />
-          <mesh
-            position={trail.endPoint}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectToken?.(trail.stepIndex);
-            }}
-            onPointerOver={(e) => {
-              e.stopPropagation();
-              document.body.style.cursor = "pointer";
-            }}
-            onPointerOut={() => {
-              document.body.style.cursor = "auto";
-            }}
-          >
-            <sphereGeometry args={[0.014, 10, 10]} />
-            <meshBasicMaterial
-              color={trail.color}
-              transparent
-              opacity={0.34}
-            />
-          </mesh>
+          <Beacon
+            point={trail.endPoint}
+            color={trail.color}
+            radius={1.8}
+            intensity={0.5}
+            onClick={() => onSelectToken?.(trail.stepIndex)}
+          />
         </group>
       ))}
     </group>
