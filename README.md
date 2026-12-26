@@ -2,7 +2,7 @@
 
 **大模型 Decode 过程 3D 残差流可视化工具（3D Residual Stream Visualizer for LLM Decode Trajectories）**
 
-TokenOrbit 将大语言模型在自回归解码（Decode）单个 Token 时，从初始词嵌入 $h_0$ 经由每一层注意力（Attention）、前馈网络（MoE / MLP）与浅层 PLE 注入逐步演化至最终词表预测的全过程，以**严格线性正交 3D 矢量箭头**和**逐层 Logit Lens**直观呈现。
+TokenOrbit 将大语言模型在自回归解码（Decode）单个 Token 时，从初始词嵌入 $`h_0`$ 经由每一层注意力（Attention）、前馈网络（MoE / MLP）与浅层 PLE 注入逐步演化至最终词表预测的全过程，以**严格线性正交 3D 矢量箭头**和**逐层 Logit Lens**直观呈现。
 
 - **目标标杆架构**：`Qwen4-35B-A3B`（`hidden_size = 2048`、40 层 `3:1` 混合注意力 `[3 × Gated DeltaNet + 1 × QSA]`、256 选 8 + 1 共享专家的 MoE FFN、浅层 PLE 注入）
 - **全面向下兼容**：任意标准 Dense Transformer（如 `Qwen2.5`、`Qwen3`、`Llama`、`Mistral`、多模态 VL 包装模型等），自动探测架构并优雅隐藏不适用面板
@@ -15,36 +15,36 @@ TokenOrbit 将大语言模型在自回归解码（Decode）单个 Token 时，�
 ### 1. 为什么必须「范数-方向解耦」以对抗 Massive Activations？
 
 现代大语言模型的残差流存在两大几何畸变现象：
-1. **跨层范数剧增**：从 $h_0$ 到深层 $h_L$，残差向量 L2 范数往往增长数十倍至数百倍；
+1. **跨层范数剧增**：从 $`h_0`$ 到深层 $`h_L`$，残差向量 L2 范数往往增长数十倍至数百倍；
 2. **Massive Activations（巨幅离群激活）**：极少数固定维度在特定层呈现超常幅值，导致原始向量直接投影时早期层全部塌缩在原点附近，整条 3D 轨迹被拉成一条几乎看不出语义转折的 1D 射线。
 
 TokenOrbit 将每个残差状态严格解耦为两个独立维度：
-- **原始幅值（`raw_norm`）**：完整保留高维原始 L2 范数 $\|h\|_2$，在 3D 场景中编码为**节点半径与光晕强度**，并在右侧示波器 Sparkline 曲线中独立绘制；
-- **归一化方向（$\tilde{h} = N(h)$）**：投影前支持 `unit_sphere`（单位球面归一化，默认）、`rms_norm`（与 Transformer RMSNorm 几何一致）与 `none`（原始空间），将所有层的方向演进清晰展开在单位球面内。
+- **原始幅值（`raw_norm`）**：完整保留高维原始 L2 范数 $`\|h\|_2`$，在 3D 场景中编码为**节点半径与光晕强度**，并在右侧示波器 Sparkline 曲线中独立绘制；
+- **归一化方向（$`\tilde{h} = N(h)`$）**：投影前支持 `unit_sphere`（单位球面归一化，默认）、`rms_norm`（与 Transformer RMSNorm 几何一致）与 `none`（原始空间），将所有层的方向演进清晰展开在单位球面内。
 
 ### 2. 为什么矢量箭头模式严禁使用 UMAP / t-SNE？
 
 残差流的核心代数结构是加法更新：
 
-$$
+```math
 h_{\text{after\_attn}}^{(l)} = h_{\text{pre}}^{(l)} + \Delta_{\text{attn}}^{(l)}, \qquad
 h_{\text{after\_ffn}}^{(l)} = h_{\text{after\_attn}}^{(l)} + \Delta_{\text{ffn}}^{(l)}, \qquad
 h_{\text{out}}^{(l)} = h_{\text{after\_ffn}}^{(l)} + \Delta_{\text{ple}}^{(l)}
-$$
+```
 
-UMAP / t-SNE 属于非线性流形嵌入，会彻底破坏向量加法闭合性（$f(h + \Delta) \neq f(h) + f(\Delta)$），使得「注意力位移箭头 + FFN 位移箭头」无法首尾相连，也会伪造不存在的几何距离。
+UMAP / t-SNE 属于非线性流形嵌入，会彻底破坏向量加法闭合性（$`f(h + \Delta) \neq f(h) + f(\Delta)`$），使得「注意力位移箭头 + FFN 位移箭头」无法首尾相连，也会伪造不存在的几何距离。
 
-因此 TokenOrbit 强制采用**严格正交线性投影** $P \in \mathbb{R}^{3 \times d}$（满足 $P P^\top = I_3$，正交误差 $< 10^{-14}$）：
+因此 TokenOrbit 强制采用**严格正交线性投影** $`P \in \mathbb{R}^{3 \times d}`$（满足 $`P P^\top = I_3`$，正交误差 $`< 10^{-14}`$）：
 
-$$
+```math
 P(h + \Delta) = P(h) + P(\Delta)
-$$
+```
 
-在 MoE 层中，$\Delta_{\text{ffn}} = \Delta_{\text{shared}} + \Delta_{\text{routed}}$ 同样满足顺序无关的精确 3D 闭合拆分：
+在 MoE 层中，$`\Delta_{\text{ffn}} = \Delta_{\text{shared}} + \Delta_{\text{routed}}`$ 同样满足顺序无关的精确 3D 闭合拆分：
 
-$$
+```math
 \text{shared\_delta\_3d} + \text{routed\_delta\_3d} = \text{delta\_ffn\_3d}
-$$
+```
 
 ### 3. 三种可切换线性 3D 投影视角
 
