@@ -639,6 +639,7 @@ export function App() {
           trace={trace}
           projectionMode={projectionMode}
           projectionMetadata={activeProjView.metadata}
+          hasAnchors={activeProjView.anchors.length > 0}
           visibility={visibility}
           collapsed={leftCollapsed}
           onToggleCollapse={() => setLeftCollapsed((c) => !c)}

@@ -108,6 +108,39 @@ cd frontend && npm install && npm run dev
 
 ---
 
+## 接入任意推理引擎（PC / 手机 / NPU / GPU）与 Agent SKILL
+
+**建议端侧只抓 L0，在主机补齐语义信息。** 对一个请求，记录 prefill 最后位置和后续逐步解码的 `h_0`、每层注意力与前馈相加后的未归一化残差，以及生成词元 ID。手机和 NPU 无需重算全词表输出头。主机负责反量化、归一化、三种线性投影与 Logit Lens。
+
+1. 按 [raw-v1 契约](shared/schema/raw-capture-v1.md) 建立 `manifest.json`、`tensors.bin` 和 `steps.jsonl`。可直接使用[零依赖 C++17 单头写入器](skills/tokenorbit-trace-export/references/tokenorbit_raw_writer.h)及[可编译示例与平台插桩指南](skills/tokenorbit-trace-export/references/platform-recipes.md)。通过 `TOKENORBIT_TRACE_DIR` 或应用调试开关启用采集，默认关闭。
+2. 原样保存 f32、f16、bf16 或带 `scale` 和 `zero_point` 的 int8、uint8、int16、uint16 激活。按实际字节序与 `padded_dim` 记录尾部对齐。每步先刷新二进制，再追加并刷新一行 JSON。固定模型下端侧内存不随生成长度增长。L2 可另存混合注意力、MoE 共享专家贡献和 PLE。
+3. 停止采集，将整个目录复制到主机，例如在 Android 调试导出目录运行 `adb pull /sdcard/Download/edge-run ./capture`。在仓库根目录执行下列命令，将产物拖入浏览器。
+
+```bash
+# 严格检查完整性，仅读取和验证
+uv run --project backend tokenorbit-compile ./capture --validate-only --no-allow-partial
+
+# 无模型权重也能回放，默认使用全局 PCA
+uv run --project backend tokenorbit-compile ./capture -o trace.json
+
+# 用匹配的本地模型升级至 L1，补算逐层预测、熵和词表锚点
+uv run --project backend tokenorbit-compile ./capture --hf-model /models/matching-hf -o trace-l1.json
+```
+
+中途强杀后默认恢复完整前缀并报告跳过的行数。`--tokenizer` 可单独补齐词元文本。`--hf-model` 支持本地目录或模型 ID，优先按 Safetensors 索引读取最终归一化和输出头，权重绑定时使用词嵌入表。主机分块计算全词表概率，无需实例化模型骨干。若输出头采用专有量化或变换，可直接导出 L1 快照和最终候选行。更多参数见 `tokenorbit-compile --help`。
+
+### 安装与使用技能
+
+在仓库根目录执行 `make install-skill`，将 [tokenorbit-trace-export](skills/tokenorbit-trace-export/SKILL.md) 软链到 `~/.agents/skills/`。已有的其他安装不会被覆盖。`make test` 无需安装技能，也不会改动该目录。单独分发时复制整个技能目录，在主机 PATH 提供 `tokenorbit-compile`，或将 `TOKENORBIT_ROOT` 指向具备 uv 的 TokenOrbit 仓库。
+
+可向维护引擎的 Agent 提出「用 `$tokenorbit-trace-export` 给这个引擎加默认关闭的单请求 L0 抓包，编译两步轨迹并核对闭合误差」。也可直接运行自检脚本。
+
+```bash
+python3 skills/tokenorbit-trace-export/scripts/compile_and_verify.py ./capture -o trace.json
+```
+
+---
+
 ## CLI 离线抓包命令（PyTorch + HuggingFace）
 
 ### 轻量真实模型试跑（推荐本机 Apple Silicon MPS / CPU 快速验证）
@@ -152,13 +185,18 @@ make sample
 ```text
 TokenOrbit/
 ├── Makefile                        # install / dev / test / sample 一键命令
+├── skills/tokenorbit-trace-export/ # 可分发的采集技能、原生写入器与主机自检脚本
 ├── shared/
 │   └── schema/
+│       ├── raw-capture-v1.md       # 跨平台原始张量与步骤记录协议
 │       ├── trace-protocol.md       # Trace JSON v1.0.0 协议与数学不变量规范
 │       ├── trace.ts                # 共享 TypeScript 类型定义（前端 @shared/schema 复用）
 │       └── trace.schema.json       # Pydantic 导出的标准 JSON Schema
 ├── backend/                        # Python 3.11+ (uv / pyproject.toml)
 │   ├── core/
+│   │   ├── raw_capture.py          # 原始记录校验、字节序、量化与填充
+│   │   ├── raw_compiler.py         # tokenorbit-compile CLI、截断恢复和闭合检查
+│   │   ├── raw_lens.py             # 读取目标权重及离线逐层预测
 │   │   ├── schema.py               # Pydantic v2 Schema 与高维 RawCapture 结构
 │   │   ├── normalization.py        # 范数-方向解耦（unit_sphere / rms_norm / none）与 MoE 差分分解
 │   │   ├── projector.py            # 3 种严格正交线性 3D 投影器
@@ -198,6 +236,6 @@ TokenOrbit/
 ## 开发与测试
 
 ```bash
-# 运行全量后端 pytest+ 前端 TypeScript 类型检查与生产构建
+# 运行全量后端 pytest + 前端 TypeScript 类型检查与生产构建
 make test
 ```

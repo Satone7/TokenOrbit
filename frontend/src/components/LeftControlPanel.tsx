@@ -24,6 +24,7 @@ export interface LeftControlPanelProps {
   trace: TraceDocument;
   projectionMode: ProjectionMode;
   projectionMetadata: ProjectionMetadata;
+  hasAnchors: boolean;
   visibility: LayerVisibilityState;
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -35,6 +36,7 @@ export function LeftControlPanel({
   trace,
   projectionMode,
   projectionMetadata,
+  hasAnchors,
   visibility,
   collapsed,
   onToggleCollapse,
@@ -58,6 +60,8 @@ export function LeftControlPanel({
       </button>
     );
 
+  const helpFor = (mode: ProjectionMode) =>
+    !hasAnchors && mode === "semantic_target" ? t.geometryHelp : t.modeHelp[mode];
   const toggles = (items: Toggle[]) =>
     items.map(({ key, name, color, hint, disabled }) => (
       <button
@@ -100,13 +104,13 @@ export function LeftControlPanel({
                 disabled={!trace.available_projections.includes(mode)}
                 onClick={() => onChangeProjection(mode)}
                 aria-pressed={projectionMode === mode}
-                title={t.modeHelp[mode]}
+                title={helpFor(mode)}
               >
-                {t.modes[mode]}
+                {!hasAnchors && mode === "semantic_target" ? t.geometry : t.modes[mode]}
               </button>
             ))}
           </div>
-          <p className="mode-help">{t.modeHelp[projectionMode]}</p>
+          <p className="mode-help">{helpFor(projectionMode)}</p>
           <details className="basis">
             <summary>
               {t.basis}
@@ -179,8 +183,8 @@ export function LeftControlPanel({
             {t.scene}
           </h3>
           {toggles([
-            { key: "anchors", name: t.anchors, color: ANCHOR_COLORS.top1 },
-            { key: "anchorLabels", name: t.anchorLabels, disabled: !visibility.anchors },
+            { key: "anchors", name: t.anchors, color: ANCHOR_COLORS.top1, disabled: !hasAnchors },
+            { key: "anchorLabels", name: t.anchorLabels, disabled: !hasAnchors || !visibility.anchors },
             { key: "unitSphere", name: t.sphere, color: "#82bad5" },
             {
               key: "ghostTrails",

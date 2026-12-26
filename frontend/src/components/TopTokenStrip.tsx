@@ -67,7 +67,8 @@ export function TopTokenStrip({
   const source = customFileName?.replace(/\(Mock\)$/, `(${t.mock})`);
   const active = tokens[activeTokenIndex];
   const stepTitle = (tok: typeof active) =>
-    `${t.step} ${tok.step_index + 1} · ${formatTokenDisplay(tok.input_token.token)} → ${formatTokenDisplay(tok.output_token.token)} · ${formatPct(tok.output_prob)}`;
+    `${t.step} ${tok.step_index + 1} · ${formatTokenDisplay(tok.input_token.token)} → ${formatTokenDisplay(tok.output_token.token)}` +
+    (tok.output_prob > 0 ? ` · ${formatPct(tok.output_prob)}` : "");
 
   return (
     <header className="top-strip">
@@ -185,6 +186,9 @@ export function TopTokenStrip({
         <div className="instrument-scroll flex min-w-0 items-center flex-1 gap-2 overflow-x-auto">
           <span className="eyebrow">{t.prompt}</span>
           <div className="flex shrink-0">
+            {!trace.prompt_tokens.length && (
+              <span className="prompt-token">{trace.prompt || "—"}</span>
+            )}
             {trace.prompt_tokens.map((tok, i) => (
               <span
                 key={i}

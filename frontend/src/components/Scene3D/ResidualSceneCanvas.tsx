@@ -333,9 +333,11 @@ export function ResidualSceneCanvas({
             <code title={token.output_token.token}>
               {formatTokenDisplay(token.output_token.token)}
             </code>
-            <span className="text-xs text-slate-300 tabular-nums">
-              {formatPct(token.output_prob)}
-            </span>
+            {token.output_prob > 0 && (
+              <span className="text-xs text-slate-300 tabular-nums">
+                {formatPct(token.output_prob)}
+              </span>
+            )}
           </div>
         </div>
         <div className="segmented camera-tools">

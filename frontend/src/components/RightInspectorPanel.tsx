@@ -156,16 +156,22 @@ export function RightInspectorPanel({
                   </div>
                 );
               })}
+              <div className="flex justify-between text-xs text-slate-400 mt-2">
+                {t.entropy}
+                <span className="text-slate-200 tabular-nums">
+                  {lens.entropy.toFixed(2)} {t.nats}
+                </span>
+              </div>
             </>
           ) : (
-            <p className="text-slate-400 text-xs">{t.noPrediction}</p>
+            <div className="text-xs leading-relaxed text-slate-300">
+              <strong className="text-cyan-200">{t.noPrediction}</strong>
+              <p className="my-1.5">{t.offlineLens}</p>
+              <code className="block rounded border border-sky-900 bg-slate-950 p-2 break-words select-text">
+                tokenorbit-compile --hf-model MODEL RAW_DIR -o trace.json
+              </code>
+            </div>
           )}
-          <div className="flex justify-between text-xs text-slate-400 mt-2">
-            {t.entropy}
-            <span className="text-slate-200 tabular-nums">
-              {lens.entropy.toFixed(2)} {t.nats}
-            </span>
-          </div>
         </section>
         <section>
           <h3>

@@ -7,6 +7,7 @@ Supports two Logit Lens execution paths transparently:
      `raw_tok.top_candidates` directly without copying the full `(V, d)` unembedding matrix.
   2. NumPy LogitLens path (used by MockQwen4Adapter / MockDenseAdapter):
      computes Logit Lens from `raw_trace.unembedding_matrix` and `raw_trace.vocab_tokens`.
+  3. L0 raw captures use empty precomputed snapshots and an orthogonal geometric basis.
 """
 
 from __future__ import annotations
@@ -138,34 +139,39 @@ def build_token_trace(
             final_state, k=max(2, top_k_anchors)
         )
 
-    if not candidates:
-        raise ValueError("Logit Lens returned empty candidate list for final state")
-
-    top1_ref, top1_unemb, top1_prob = candidates[0]
-    if len(candidates) >= 2:
-        top2_ref, top2_unemb, _ = candidates[1]
-    else:
-        top2_ref, top2_unemb = top1_ref, top1_unemb
-
-    anchors: list[tuple[TokenRef, np.ndarray, float, AnchorRole]] = [
-        (raw_tok.input_token, raw_tok.input_embedding, 0.0, "input")
-    ]
-    for rank, (cand_ref, cand_vec, cand_prob) in enumerate(candidates):
-        role: AnchorRole = (
-            "top1" if rank == 0 else ("top2" if rank == 1 else "candidate")
+    anchors: list[tuple[TokenRef, np.ndarray, float, AnchorRole]] = []
+    if candidates:
+        top1_ref, top1_unemb, top1_prob = candidates[0]
+        top2_ref, top2_unemb, _ = candidates[min(1, len(candidates) - 1)]
+        anchors.append((raw_tok.input_token, raw_tok.input_embedding, 0.0, "input"))
+        for rank, (cand_ref, cand_vec, cand_prob) in enumerate(candidates):
+            role: AnchorRole = (
+                "top1" if rank == 0 else ("top2" if rank == 1 else "candidate")
+            )
+            anchors.append((cand_ref, cand_vec, cand_prob, role))
+        semantic_proj = SemanticTargetProjector.fit(
+            input_emb=raw_tok.input_embedding,
+            top1_unemb=top1_unemb,
+            top2_unemb=top2_unemb,
+            normalization=normalization,
+            input_label=raw_tok.input_token.token,
+            top1_label=top1_ref.token,
+            top2_label=top2_ref.token,
         )
-        anchors.append((cand_ref, cand_vec, cand_prob, role))
-
-    # Per-token Semantic Target projector (Gram-Schmidt on [input, top1, top2])
-    semantic_proj = SemanticTargetProjector.fit(
-        input_emb=raw_tok.input_embedding,
-        top1_unemb=top1_unemb,
-        top2_unemb=top2_unemb,
-        normalization=normalization,
-        input_label=raw_tok.input_token.token,
-        top1_label=top1_ref.token,
-        top2_label=top2_ref.token,
-    )
+    elif use_precomputed and not emb_snapshot.top_k and raw_tok.layers:
+        # L0 carries no vocabulary evidence. Use the same orthogonalization on
+        # geometric landmarks and never fabricate a prediction or anchor.
+        top1_prob = 0.0
+        midpoint = (
+            raw_tok.layers[(len(raw_tok.layers) - 1) // 2].h_out
+            if len(raw_tok.layers) > 1 else raw_tok.layers[0].h_after_attn
+        )
+        semantic_proj = SemanticTargetProjector.fit(
+            raw_tok.h_0, final_state, midpoint, normalization=normalization,
+        )
+        semantic_proj.axis_labels = ("Start (h0)", "Final (hL) ⊥", "Midpoint ⊥")
+    else:
+        raise ValueError("Logit Lens returned empty candidate list for final state")
 
     # Per-token Layer PCA projector on all states of the current token
     layer_pca = LayerPCAProjector.fit(

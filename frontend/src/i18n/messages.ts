@@ -111,6 +111,11 @@ function messages(locale: Locale) {
       global_pca: tr("Global PCA", "全局 PCA"),
       layer_pca: tr("Local PCA", "局部 PCA"),
     },
+    geometry: tr("Geometry", "几何参考轴"),
+    geometryHelp: tr(
+      "With no vocabulary anchors, the axes follow the start, final and middle states.",
+      "未记录词表锚点，按起点、终点和中间状态的方向构建正交参考轴。"
+    ),
     modeHelp: {
       semantic_target: tr(
         "Axes follow the input and the two leading predictions, orthogonalized in order.",
@@ -127,6 +132,9 @@ function messages(locale: Locale) {
     },
     axis: (label: string) =>
       label
+        .replace(/^Start \(h0\)/, tr("Start (h₀)", "起点 (h₀)"))
+        .replace(/^Final \(hL\)/, tr("Final (hL)", "终点 (hL)"))
+        .replace(/^Midpoint/, tr("Midpoint", "中间状态"))
         .replace(/^Input(?= |$)/, input)
         .replace(/^Top-1(?= |$)/, top1)
         .replace(/^Top-2(?= |$)/, top2)
@@ -214,7 +222,11 @@ function messages(locale: Locale) {
     initial: tr("At embedding", "初始嵌入"),
     entropy: tr("Shannon entropy", "香农熵"),
     nats: tr("nats", "纳特"),
-    noPrediction: tr("No candidates recorded", "未记录候选词"),
+    noPrediction: tr("L0 · Raw hidden states", "L0 · 原始隐状态抓包"),
+    offlineLens: tr(
+      "No predictions were recorded. Run this command on the host with the matching model to compute them for each layer.",
+      "当前轨迹未记录逐层预测。请在主机上使用匹配的模型运行以下命令，离线补算各层预测。"
+    ),
     trends: tr("Across layers", "逐层变化"),
     jump: tr("Click to jump", "点击跳转"),
     experts: tr("MoE experts", "混合专家"),

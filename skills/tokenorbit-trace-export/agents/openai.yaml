@@ -1,0 +1,4 @@
+interface:
+  display_name: "TokenOrbit Trace Export"
+  short_description: "Capture and validate raw LLM residual streams"
+  default_prompt: "Use $tokenorbit-trace-export to instrument this engine for a single raw-v1 capture and verify the compiled TokenOrbit trace."
