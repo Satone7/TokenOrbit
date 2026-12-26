@@ -10,8 +10,24 @@
       "num_layers": 24,
       "vocab_size": 151936,
       "is_tied": true,
-      "published": false,
-      "assets": {}
+      "published": true,
+      "assets": {
+        "lm_head": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen2.5-0.5b-instruct-lm-head.safetensors",
+          "size_bytes": 272269448,
+          "sha256": "182cdf827a6a78f5f5319c05c2cbda6d11d174e6a9abfb41ee4c8ebc69de2553"
+        },
+        "meta": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen2.5-0.5b-instruct-meta.tar.gz",
+          "size_bytes": 3798431,
+          "sha256": "70a9f9189e8c1a4acb54eca8c0d05745cc9c8d66cb9b6be1153efdf7e3ea451e"
+        },
+        "universe": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen2.5-0.5b-instruct-universe.tar.gz",
+          "size_bytes": 1897767,
+          "sha256": "53d024d5985478c3cff29d50d647176a9e042d20b2cad321a8dbff6172ecc454"
+        }
+      }
     },
     {
       "slug": "qwen3.6-35b-a3b",
@@ -22,8 +38,29 @@
       "num_layers": 40,
       "vocab_size": 248320,
       "is_tied": false,
-      "published": false,
-      "assets": {}
+      "published": true,
+      "assets": {
+        "lm_head": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.6-35b-a3b-lm-head.safetensors",
+          "size_bytes": 1017118848,
+          "sha256": "1631b73be95d7bac4e01772e1d53be42e37445dd710c63ea477280e45f95fff1"
+        },
+        "embed_tokens": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.6-35b-a3b-embed-tokens.safetensors",
+          "size_bytes": 1017118872,
+          "sha256": "34a48cf91326175cde4b99c63964ae9de3084f98372d55fde5920ffb9ce1aa20"
+        },
+        "meta": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.6-35b-a3b-meta.tar.gz",
+          "size_bytes": 4090304,
+          "sha256": "194abe5c070682603c37516c0e1b7f5df2cb8b90eec47b717a69bcd5e33c3b27"
+        },
+        "universe": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.6-35b-a3b-universe.tar.gz",
+          "size_bytes": 6397136,
+          "sha256": "24364864590c152e36897911626bf8bfccf59097ee5d2e300bf3eb6a80ed1133"
+        }
+      }
     },
     {
       "slug": "qwen4-35b-a3b",
@@ -34,8 +71,29 @@
       "num_layers": 40,
       "vocab_size": 248320,
       "is_tied": false,
-      "published": false,
-      "assets": {}
+      "published": true,
+      "assets": {
+        "lm_head": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen4-35b-a3b-lm-head.safetensors",
+          "size_bytes": 1017118848,
+          "sha256": "c6913d7692cedaad37606869da2bd3b661974d1a3d7c117b933c60806118529c"
+        },
+        "embed_tokens": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen4-35b-a3b-embed-tokens.safetensors",
+          "size_bytes": 1017118872,
+          "sha256": "eb6266f23134737b5de8dcdc8f717890e0d093be94c1c7741a4d758e48ba9999"
+        },
+        "meta": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen4-35b-a3b-meta.tar.gz",
+          "size_bytes": 14023063,
+          "sha256": "f48f533047f548adaa73e813beaff162faa4d4ffd464baedb5ebbb97cd69f671"
+        },
+        "universe": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen4-35b-a3b-universe.tar.gz",
+          "size_bytes": 6414254,
+          "sha256": "876684197ba46df3a928a87a1c427da82ce428a6949c5751fa42582b87ec623e"
+        }
+      }
     },
     {
       "slug": "qwen3.8-flash-next-125b-a6b",
@@ -46,8 +104,29 @@
       "num_layers": 48,
       "vocab_size": 248320,
       "is_tied": false,
-      "published": false,
-      "assets": {}
+      "published": true,
+      "assets": {
+        "lm_head": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.8-flash-next-125b-a6b-lm-head.safetensors",
+          "size_bytes": 1271398528,
+          "sha256": "50be0ccd11e4da0c92114600aca321d2c18f795e9e923fd587469587ecfd9df4"
+        },
+        "embed_tokens": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.8-flash-next-125b-a6b-embed-tokens.safetensors",
+          "size_bytes": 1271398552,
+          "sha256": "c8af64f29a2132a7115c2f334ffcb8ed55aed0c154ea26616026af31855d153b"
+        },
+        "meta": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.8-flash-next-125b-a6b-meta.tar.gz",
+          "size_bytes": 17756304,
+          "sha256": "ae75616e5866f301d2a46331264ab4603007e28a8800a7bb128ed05d20a01f33"
+        },
+        "universe": {
+          "url": "https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1/qwen3.8-flash-next-125b-a6b-universe.tar.gz",
+          "size_bytes": 6442925,
+          "sha256": "3e3dc98db4bfc57b74bc41fe3e750fb4d97a67cdbf1461a949dbaa8772865715"
+        }
+      }
     }
   ]
 }

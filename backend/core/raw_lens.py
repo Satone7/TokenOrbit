@@ -199,7 +199,7 @@ class Checkpoint:
                 raise ValueError(f"missing output weight shard {shard}")
             needed = {role: key for role, key in selected.items() if weights[key] == shard}
             if shard.endswith(".safetensors"):
-                with safe_open(path, framework="pt", device="cpu", backend="mmap") as f:
+                with safe_open(path, framework="pt", device="cpu") as f:
                     tensors.update({role: f.get_tensor(key) for role, key in needed.items()})
             else:
                 state = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
