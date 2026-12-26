@@ -829,6 +829,27 @@
           },
           "title": "Projections",
           "type": "object"
+        },
+        "universe_projections": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/UniverseProjectionView"
+              },
+              "propertyNames": {
+                "enum": [
+                  "output",
+                  "input"
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Universe Projections"
         }
       },
       "required": [
@@ -841,6 +862,78 @@
         "projections"
       ],
       "title": "TokenTrace",
+      "type": "object"
+    },
+    "UniverseProjectionView": {
+      "additionalProperties": false,
+      "description": "Vocabulary PCA, separate from the three legacy trajectory projectors.",
+      "properties": {
+        "metadata": {
+          "$ref": "#/$defs/ProjectionMetadata"
+        },
+        "h0_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "H0 3D",
+          "type": "array"
+        },
+        "final_3d": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Final 3D",
+          "type": "array"
+        },
+        "anchors": {
+          "items": {
+            "$ref": "#/$defs/CandidateAnchor"
+          },
+          "title": "Anchors",
+          "type": "array"
+        },
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/LayerProjection3D"
+          },
+          "title": "Layers",
+          "type": "array"
+        },
+        "basis_id": {
+          "minLength": 1,
+          "title": "Basis Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metadata",
+        "h0_3d",
+        "final_3d",
+        "anchors",
+        "layers",
+        "basis_id"
+      ],
+      "title": "UniverseProjectionView",
       "type": "object"
     }
   },

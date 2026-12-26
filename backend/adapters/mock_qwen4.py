@@ -704,7 +704,7 @@ class MockDenseAdapter(BaseModelAdapter):
         *,
         hidden_size: int = 256,
         num_layers: int = 6,
-        vocab_size: int = 32000,
+        vocab_size: int = 151936,  # Same token IDs as the Qwen4 synthetic vocabulary.
     ) -> None:
         self._hidden_size = hidden_size
         self._num_layers = num_layers

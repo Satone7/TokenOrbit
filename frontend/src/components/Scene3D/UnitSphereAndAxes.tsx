@@ -154,13 +154,14 @@ const skyVertex = `
     gl_Position=vec4(position.xy,1.,1.);
   }`;
 const skyFragment = `
+  uniform float dim;
   varying vec2 vUv;
   void main(){
     float r=length((vUv-vec2(.49,.54))*vec2(1.15,1.));
     vec3 glow=mix(vec3(.055,.151,.24),vec3(.019,.036,.078),smoothstep(.0,.72,r));
-    gl_FragColor=vec4(glow,1.);
+    gl_FragColor=vec4(glow*dim,1.);
   }`;
-export function Starlight() {
+export function Starlight({ universe = false }: { universe?: boolean }) {
   return (
     <>
       <mesh frustumCulled={false} renderOrder={-20}>
@@ -170,22 +171,25 @@ export function Starlight() {
           depthWrite={false}
           vertexShader={skyVertex}
           fragmentShader={skyFragment}
+          uniforms={{ dim: { value: universe ? 0.46 : 1 } }}
         />
       </mesh>
-      <points renderOrder={-12}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[dust, 3]} />
-        </bufferGeometry>
-        <pointsMaterial
-          size={1.15}
-          transparent
-          depthWrite={false}
-          opacity={0.42}
-          color="#739dd1"
-          toneMapped={false}
-          sizeAttenuation={false}
-        />
-      </points>
+      {!universe && (
+        <points renderOrder={-12}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[dust, 3]} />
+          </bufferGeometry>
+          <pointsMaterial
+            size={1.15}
+            transparent
+            depthWrite={false}
+            opacity={0.42}
+            color="#739dd1"
+            toneMapped={false}
+            sizeAttenuation={false}
+          />
+        </points>
+      )}
     </>
   );
 }

@@ -5,6 +5,8 @@ REST endpoints:
   - GET  /api/v1/schema             JSON Schema generated from `TraceDocument`
   - GET  /api/v1/models             Builtin adapters, runtime hardware, cached/local HF models, recommended models
   - GET  /api/v1/traces/sample      Cached default Qwen4-35B-A3B mock trace
+  - GET  /api/v1/universe/meta     Vocabulary map description and projection basis
+  - GET  /api/v1/universe/binary   Packed vocabulary stars and UTF-8 dictionary
   - POST /api/v1/traces/mock        Backward-compatible mock trace endpoint
   - POST /api/v1/traces/generate    Unified trace generator (`mock_qwen4` | `mock_dense` | `hf`)
 
@@ -34,6 +36,7 @@ from core.schema import (
     TraceDocument,
 )
 from core.trace_builder import StreamingTraceAssembler
+from .universe import UniverseCache, universe_router
 
 from .model_manager import (
     RECOMMENDED_MODELS,
@@ -91,6 +94,8 @@ def create_app(model_manager: ModelManager | None = None) -> FastAPI:
         description="3D Residual Stream Visualization & Live PyTorch/HF Streaming API",
     )
     application.state.model_manager = manager
+    universe_cache = UniverseCache(manager)
+    application.include_router(universe_router(universe_cache))
 
     application.add_middleware(
         CORSMiddleware,
@@ -163,6 +168,7 @@ def create_app(model_manager: ModelManager | None = None) -> FastAPI:
                 seed=req.seed,
                 temperature=req.temperature,
                 top_p=req.top_p,
+                universes=universe_cache.for_trace(req),
                 normalization=req.normalization,
                 default_projection=req.default_projection,
             )
@@ -218,6 +224,7 @@ def create_app(model_manager: ModelManager | None = None) -> FastAPI:
                 normalization=req.normalization,
                 default_projection=req.default_projection,
                 logit_lens=init.logit_lens,
+                universes=await asyncio.to_thread(universe_cache.for_trace, req),
             )
 
             try:

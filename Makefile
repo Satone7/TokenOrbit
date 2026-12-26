@@ -9,7 +9,7 @@ help:
 	@echo "  make install-skill  Link the raw capture skill into ~/.agents/skills"
 	@echo "  make dev       Start FastAPI (:8000) and Vite (:5173) concurrently (Ctrl-C stops both)"
 	@echo "  make test      Run backend pytest suite and frontend production build"
-	@echo "  make sample    Regenerate frontend/public/samples/qwen4-35b-mock.json"
+	@echo "  make sample    Regenerate the aligned Qwen4 mock trace and both star maps"
 
 install:
 	cd backend && uv sync --dev
@@ -43,4 +43,4 @@ test:
 	cd frontend && npm run build
 
 sample:
-	cd backend && uv run tokenorbit-trace --adapter mock_qwen4 --max-new-tokens 12 --output ../frontend/public/samples/qwen4-35b-mock.json
+	cd backend && uv run tokenorbit-universe --mock-qwen4 --max-points 16000 --output ../frontend/public/samples/qwen4-35b-mock

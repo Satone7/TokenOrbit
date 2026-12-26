@@ -63,7 +63,7 @@ class Checkpoint:
         except (EntryNotFoundError, LocalEntryNotFoundError):
             return None
 
-    def tensors(self, config: dict) -> tuple[dict, str]:
+    def tensors(self, config: dict, *, vocabulary_only: bool = False) -> tuple[dict, str]:
         import torch
         from safetensors import safe_open
 
@@ -113,24 +113,31 @@ class Checkpoint:
                 "output.weight",
             )
         )
-        if not head and config.get("tie_word_embeddings", True):
-            head = pick(
-                (
-                    "model.embed_tokens.weight",
-                    "model.language_model.embed_tokens.weight",
-                    "language_model.model.embed_tokens.weight",
-                    "transformer.wte.weight",
-                    "model.decoder.embed_tokens.weight",
-                    "embed_tokens.weight",
-                )
+        embedding = pick(
+            (
+                "model.embed_tokens.weight",
+                "model.language_model.embed_tokens.weight",
+                "language_model.model.embed_tokens.weight",
+                "transformer.wte.weight",
+                "model.decoder.embed_tokens.weight",
+                "embed_tokens.weight",
             )
-        if not norm or not head:
+        )
+        if vocabulary_only:
+            tied = config.get("tie_word_embeddings", head is None)
+            if not embedding or (not tied and not head):
+                raise ValueError("checkpoint requires embed_tokens and an output head unless tied")
+            selected = {"input": embedding}
+            if not tied:
+                selected["output"] = head
+        elif not norm or not (head or (embedding and config.get("tie_word_embeddings", True))):
             raise ValueError("checkpoint requires final_norm and lm_head (or tied embed_tokens)")
-        selected = {"norm": norm, "head": head}
-        for role, key in list(selected.items()):
-            bias = key.removesuffix("weight") + "bias"
-            if bias in weights:
-                selected[role + "_bias"] = bias
+        else:
+            selected = {"norm": norm, "head": head or embedding}
+            for role, key in list(selected.items()):
+                bias = key.removesuffix("weight") + "bias"
+                if bias in weights:
+                    selected[role + "_bias"] = bias
         tensors = {}
         for shard in sorted({weights[key] for key in selected.values()}):
             path = self.find(shard)
@@ -145,7 +152,7 @@ class Checkpoint:
                 tensors.update({role: state[key] for role, key in needed.items()})
         if not all(t.is_floating_point() for t in tensors.values()):
             raise ValueError("offline projection requires floating-point output weights")
-        return tensors, norm
+        return tensors, norm or ""
 
 
 class OfflineLens:

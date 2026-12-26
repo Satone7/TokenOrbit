@@ -1,3 +1,5 @@
+import { useUniverse } from "./universe/useUniverse";
+import type { Source } from "./universe/pack";
 import { LanguageSwitch, useI18n } from "./i18n";
 import type { ErrorKey } from "./i18n/messages";
 import { AlertTriangle, FileJson, X } from "lucide-react";
@@ -43,6 +45,7 @@ export function App() {
   const { t } = useI18n();
   const requestId = useRef(0);
   const [trace, setTrace] = useState<TraceDocument | null>(null);
+  const [source, setSource] = useState<Source>({ kind: "sample", prefix: "" });
   const [loading, setLoading] = useState(true);
   const [error, setErrorMsg] = useState<Problem | null>(null);
   const errorMsg = error
@@ -135,6 +138,11 @@ export function App() {
           return;
         }
         setSelectedSampleId(preset.id);
+        setSource({
+          kind: "sample",
+          model: preset.kind === "real" ? checked.doc.model.name : undefined,
+          prefix: preset.url.replace(/\.json$/, ""),
+        });
         applyTraceDocument(checked.doc, null);
       } catch {
         if (request === requestId.current) setErrorMsg({ key: "sample" });
@@ -151,7 +159,11 @@ export function App() {
 
   // Handle uploaded or dragged Trace JSON file
   const handleLoadLocalFile = useCallback(
-    async (file: File) => {
+    async (files: File[]) => {
+      const file =
+        files.find((f) => f.name.endsWith(".json") && !f.name.endsWith(".universe.json")) ??
+        files[0];
+      if (!file) return;
       closeActiveSocket();
       const request = ++requestId.current;
       setLoading(false);
@@ -163,6 +175,7 @@ export function App() {
           setErrorMsg({ key: checked.error, detail: file.name, index: checked.index });
           return;
         }
+        setSource({ kind: "local", files });
         applyTraceDocument(checked.doc, file.name);
       } catch (err) {
         if (request === requestId.current)
@@ -202,7 +215,7 @@ export function App() {
       followLatestRef.current = params.followLatest;
       liveDraftRef.current = null;
 
-      const { wsTraceUrl } = resolveBackendUrls(params.backendUrl);
+      const { wsTraceUrl, restBase } = resolveBackendUrls(params.backendUrl);
       setLiveStatus({
         active: true,
         connecting: true,
@@ -300,6 +313,12 @@ export function App() {
           const checked = draft.tokens.length ? null : validateTraceDocument(updated);
           if (checked && !checked.ok) return failStream(checked.error);
           if (!draft.tokens.length) {
+            setSource({
+              kind: "live",
+              base: restBase,
+              adapter: params.adapter,
+              model: params.model_id,
+            });
             setProjectionMode(params.default_projection);
             setCameraResetCounter((c) => c + 1);
           }
@@ -363,10 +382,11 @@ export function App() {
     return trace.tokens[activeTokenIndex] ?? trace.tokens[0] ?? null;
   }, [trace, activeTokenIndex]);
 
+  const universe = useUniverse(activeToken, source);
   const timelineSteps = useMemo(() => {
     if (!activeToken) return [];
-    return buildTimelineSteps(activeToken, projectionMode);
-  }, [activeToken, projectionMode]);
+    return buildTimelineSteps(activeToken, projectionMode, universe.view ?? undefined);
+  }, [activeToken, projectionMode, universe.view]);
 
   const clampedStepIndex = Math.min(activeStepIndex, Math.max(timelineSteps.length - 1, 0));
   const activeStep = timelineSteps[clampedStepIndex] ?? null;
@@ -454,7 +474,13 @@ export function App() {
         return;
       if (e.repeat && (e.code === "Space" || e.key.toLowerCase() === "r")) return;
 
-      if (e.code === "Space") {
+      if (e.key.toLowerCase() === "u") {
+        e.preventDefault();
+        if (!e.repeat) universe.toggle();
+      } else if (e.key === "/") {
+        e.preventDefault();
+        universe.focusSearch();
+      } else if (e.code === "Space") {
         e.preventDefault();
         handleTogglePlay();
       } else if (e.key === "ArrowRight") {
@@ -480,6 +506,8 @@ export function App() {
   }, [
     activeTokenIndex,
     activeStep,
+    universe.toggle,
+    universe.focusSearch,
     handleResetCamera,
     handleSelectToken,
     handleStepDelta,
@@ -513,10 +541,7 @@ export function App() {
     e.preventDefault();
     dragDepthRef.current = 0;
     setIsDraggingFile(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      void handleLoadLocalFile(file);
-    }
+    void handleLoadLocalFile(Array.from(e.dataTransfer.files));
   };
 
   if (loading && !trace) {
@@ -549,7 +574,7 @@ export function App() {
             hidden
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void handleLoadLocalFile(file);
+              if (file) void handleLoadLocalFile([file]);
               e.target.value = "";
             }}
           />
@@ -570,6 +595,7 @@ export function App() {
     >
       {/* Top Token Strip */}
       <TopTokenStrip
+        universe={universe}
         trace={trace}
         activeTokenIndex={activeTokenIndex}
         selectedSampleId={selectedSampleId}
@@ -617,6 +643,7 @@ export function App() {
       {/* Main 3D Viewport + Floating Left/Right Instrument Panels */}
       <main className="workspace" data-left={!leftCollapsed} data-right={!rightCollapsed}>
         <ResidualSceneCanvas
+          universe={universe}
           trace={trace}
           activeTokenIndex={activeTokenIndex}
           projectionMode={projectionMode}
@@ -636,6 +663,7 @@ export function App() {
         />
 
         <LeftControlPanel
+          universe={universe}
           trace={trace}
           projectionMode={projectionMode}
           projectionMetadata={activeProjView.metadata}
@@ -651,6 +679,7 @@ export function App() {
         />
 
         <RightInspectorPanel
+          universe={universe}
           trace={trace}
           token={activeToken}
           activeStep={activeStep}

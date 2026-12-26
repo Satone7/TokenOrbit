@@ -6,6 +6,8 @@ The protocol targets hybrid MoE + PLE models such as **Qwen4-35B-A3B** (`hidden_
 
 ---
 
+Traces with a vocabulary map may include the optional `TokenTrace.universe_projections` extension described in [Universe Pack v1](universe-v1.md). The three standard projections and the default projection retain their original meaning.
+
 ## 1. Residual Stream Equations
 
 For each decoded token step $t \in \{0, \dots, T-1\}$, starting from the token embedding $h_0 \in \mathbb{R}^d$, each transformer block $l \in \{0, \dots, L-1\}$ records the exact additive residual updates:

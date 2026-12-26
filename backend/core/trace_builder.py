@@ -37,6 +37,7 @@ from .schema import (
     TokenTrace,
     TraceDocument,
 )
+from .universe import Space, Universe, project_universes
 
 
 def _round_optional(val: float | None) -> float | None:
@@ -53,6 +54,7 @@ def build_token_trace(
     top_k_anchors: int = 6,
     validate_raw_equations: bool = True,
     equation_atol: float = 1e-4,
+    universes: dict[Space, Universe] | None = None,
 ) -> TokenTrace:
     """Compile a single `RawTokenTrace` into a 3D `TokenTrace` across all 3 projections."""
     if validate_raw_equations:
@@ -200,6 +202,7 @@ def build_token_trace(
         embedding=emb_node,
         layers=layer_traces,
         projections=projections,
+        universe_projections=project_universes(raw_tok, universes),
     )
 
 
@@ -212,6 +215,7 @@ def build_trace_document(
     top_k_anchors: int = 6,
     validate_raw_equations: bool = True,
     equation_atol: float = 1e-4,
+    universes: dict[Space, Universe] | None = None,
 ) -> TraceDocument:
     """Build a complete, schema-validated `TraceDocument` from raw high-dim captures."""
     if not raw_trace.tokens:
@@ -250,6 +254,7 @@ def build_trace_document(
             top_k_anchors=top_k_anchors,
             validate_raw_equations=validate_raw_equations,
             equation_atol=equation_atol,
+            universes=universes,
         )
         for raw_tok in raw_trace.tokens
     ]
@@ -291,6 +296,7 @@ class StreamingTraceAssembler:
         logit_lens: LogitLens | None = None,
         top_k_logit_lens: int = 5,
         top_k_anchors: int = 6,
+        universes: dict[Space, Universe] | None = None,
     ) -> None:
         self.trace_id = trace_id
         self.model = model
@@ -301,6 +307,7 @@ class StreamingTraceAssembler:
         self.logit_lens = logit_lens
         self.top_k_logit_lens = top_k_logit_lens
         self.top_k_anchors = top_k_anchors
+        self.universes = universes
         self._raw_tokens: list[RawTokenTrace] = []
         self._state_chunks: list[np.ndarray] = []
 
@@ -321,6 +328,7 @@ class StreamingTraceAssembler:
             normalization=self.normalization,
             top_k_logit_lens=self.top_k_logit_lens,
             top_k_anchors=self.top_k_anchors,
+            universes=self.universes,
         )
 
     def finalize(self) -> TraceDocument:
@@ -344,4 +352,5 @@ class StreamingTraceAssembler:
             default_projection=self.default_projection,
             top_k_logit_lens=self.top_k_logit_lens,
             top_k_anchors=self.top_k_anchors,
+            universes=self.universes,
         )

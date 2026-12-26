@@ -26,9 +26,9 @@ export function lenVec3(v: Vec3): number {
 /** Build ordered fine-grained timeline steps covering h0 and every layer's attn -> ffn [-> ple]. */
 export function buildTimelineSteps(
   token: TokenTrace,
-  projectionMode: ProjectionMode
+  projectionMode: ProjectionMode,
+  view: TokenProjectionView = token.projections[projectionMode]
 ): TimelineStep[] {
-  const view = token.projections[projectionMode];
   const steps: TimelineStep[] = [
     {
       index: 0,
@@ -199,8 +199,24 @@ export function tokenError(
     )
   )
     return "token";
-  for (const mode of modes) {
-    const view = tok.projections?.[mode];
+  const views: [ProjectionMode, TokenProjectionView][] = modes.map((mode) => [
+    mode,
+    tok.projections?.[mode],
+  ]);
+  if (tok.universe_projections != null) {
+    if (!tok.universe_projections.output) return "projection";
+    for (const [space, view] of Object.entries(tok.universe_projections)) {
+      if (
+        !["input", "output"].includes(space) ||
+        !view ||
+        typeof view.basis_id !== "string" ||
+        !view.basis_id
+      )
+        return "projection";
+      views.push(["global_pca", view]);
+    }
+  }
+  for (const [mode, view] of views) {
     const meta = view?.metadata;
     if (
       meta?.mode !== mode ||

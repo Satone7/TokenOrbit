@@ -153,6 +153,12 @@ class TokenProjectionView(BaseModel):
     layers: list[LayerProjection3D]
 
 
+class UniverseProjectionView(TokenProjectionView):
+    """Vocabulary PCA, separate from the three legacy trajectory projectors."""
+
+    basis_id: str = Field(min_length=1)
+
+
 class EmbeddingNode(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -189,6 +195,9 @@ class TokenTrace(BaseModel):
     embedding: EmbeddingNode
     layers: list[LayerTrace]
     projections: dict[ProjectionMode, TokenProjectionView]
+    universe_projections: dict[Literal["output", "input"], UniverseProjectionView] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class TraceDocument(BaseModel):

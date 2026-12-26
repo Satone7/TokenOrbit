@@ -218,6 +218,11 @@ class ModelManager:
             f"Unsupported adapter {adapter_name!r}. Expected 'mock_qwen4', 'mock_dense', or 'hf'."
         )
 
+    def cached_instance(self, model_id: str) -> HFTransformersAdapter | None:
+        """Look up an existing adapter without triggering a model load."""
+        with self._lock:
+            return next((a for k, a in self._cache.items() if k[0] == model_id), None)
+
     def cached_models(self) -> list[dict[str, Any]]:
         with self._lock:
             return [
