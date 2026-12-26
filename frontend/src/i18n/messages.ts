@@ -15,9 +15,79 @@ function messages(locale: Locale) {
   const layer = (index: number) => tr(`Layer ${index}`, `第 ${index} 层`);
   const stage = { h0: embedding, attn: attention, ffn, ple };
   return {
+    sky: {
+      trajectory: tr("Trajectory", "轨迹模式"),
+      universe: tr("Universe", "宇宙模式"),
+      loading: tr("Mapping the vocabulary…", "正在载入词表星云…"),
+      missing: tr(
+        "Import the trace, .universe.json and .universe.bin together.",
+        "请同时导入轨迹文件、.universe.json 和 .universe.bin。"
+      ),
+      unavailable: tr(
+        "Could not load the matching star map. Check the pack or local backend.",
+        "无法载入匹配的星图，请检查星空包或本地后端。"
+      ),
+      legacy: tr(
+        "This trace has no vocabulary coordinates. Recompile its raw capture with --hf-model and --universe.",
+        "此轨迹没有词表坐标。请用原始抓包加 --hf-model 和 --universe 重新编译。"
+      ),
+      back: tr("Return to trajectory", "返回轨迹模式"),
+      output: tr("Output", "输出词表"),
+      input: tr("Input", "输入嵌入"),
+      tied: tr("Tied embeddings", "共享嵌入矩阵"),
+      space: tr("Vocabulary space", "词表空间"),
+      stars: tr("stars", "颗星"),
+      sample: tr("Sample", "抽样"),
+      full: tr("Full vocabulary", "全词表"),
+      load: (n: string) => tr("Load all " + n + " stars", "加载全量 " + n + " 颗星"),
+      local: tr("Local backend", "本地后端"),
+      layers: tr("Overlays", "叠加图层"),
+      overlay: tr("Decode trajectory", "叠加解码轨迹"),
+      spot: tr("Thinking searchlight", "思考探照灯"),
+      radius: tr("Radius", "探照灯半径"),
+      filters: tr("Star categories", "星云类别"),
+      all: tr("All", "全部"),
+      solo: tr("Solo", "独显"),
+      categories: [
+        tr("CJK", "中日韩文字"),
+        tr("Latin", "拉丁字母"),
+        tr("Digits", "数字"),
+        tr("Code & symbols", "代码与符号"),
+        tr("Special", "特殊词元"),
+        tr("Other", "其他"),
+      ],
+      placeholder: tr("Search text or #ID", "搜索词元或 #ID"),
+      noMatch: tr("No match in this star map", "当前星图中未找到匹配词元"),
+      pick: tr(
+        "Select a star or search to explore its neighbors.",
+        "点击星辰或搜索词元，查看相邻星团。"
+      ),
+      near: tr("Searchlight neighbors", "探照灯邻近词元"),
+      cluster: tr("Nearest stars", "最近邻星团"),
+      distance: tr("3D distance", "三维距离"),
+      coord: tr("3D coordinates", "三维坐标"),
+      details: tr("Selected star", "已选星辰"),
+      noStars: tr("Enable a category to see stars.", "请选择一个星云类别。"),
+      help: tr(
+        "Distances use the same 3D projection as the trajectory. They do not measure full-space similarity.",
+        "距离基于与轨迹相同的三维投影，不能代表高维空间中的相似度。"
+      ),
+      explore: tr("Explore vocabulary", "自由探索词表"),
+      cancel: tr("Clear selection", "取消选中"),
+      unlock: tr("Select a neighbor to fly there", "点击邻近词元飞往该处"),
+      gestures: tr(
+        "Drag to rotate · Scroll to zoom · Click a star to fly",
+        "拖动旋转 · 滚轮缩放 · 点击星辰飞往该处"
+      ),
+      fly: tr("Fly to token", "飞向词元"),
+    },
     title: tr("3D residual stream", "三维残差流"),
     help: tr("How to read the scene", "如何阅读这幅图"),
     guide: [
+      tr(
+        "Press U to explore the vocabulary. Use / to search for a token or #ID. The searchlight tracks the active step in vocabulary PCA space.",
+        "按 U 探索词表宇宙，按 / 搜索词元或 #ID。探照灯在词表主成分空间中跟踪当前子步。"
+      ),
       tr(
         "Choose a generated token. The pair above the sphere shows the input and the sampled output for this decode step.",
         "选择一个生成词元。球体上方显示本次解码的输入词元、实际输出和输出概率。"
@@ -45,8 +115,8 @@ function messages(locale: Locale) {
     step: tr("Step", "步骤"),
     load: tr("Import", "导入"),
     loadHint: tr(
-      "Choose a trace JSON file or drop it onto the window",
-      "选择轨迹 JSON 文件，也可拖入窗口"
+      "Choose a trace JSON file, optionally with its .universe.json and .universe.bin",
+      "选择或拖入轨迹 JSON，可同时导入 .universe.json 和 .universe.bin"
     ),
     export: tr("Export", "导出"),
     exportHint: tr(

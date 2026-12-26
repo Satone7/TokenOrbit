@@ -17,6 +17,7 @@ import argparse
 from pathlib import Path
 
 from core.schema import NormalizationMode, ProjectionMode
+from core.universe import load_hf_universes, mock_universes, trace_ids, write_universe_pack
 
 from .base import BaseModelAdapter
 from .hf_transformers import HFTransformersAdapter
@@ -105,6 +106,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         help="JSON indentation (0 for compact web-friendly output, default: 0).",
     )
+    parser.add_argument(
+        "--universe", action="store_true", help="Also project the trace in vocabulary space and export its star map."
+    )
+    parser.add_argument("--max-points", type=int, default=0, help="Star limit per space (0 = full)")
     return parser
 
 
@@ -142,12 +147,22 @@ def export_trace(
     normalization: NormalizationMode = "unit_sphere",
     default_projection: ProjectionMode = "semantic_target",
     indent: int | None = 0,
+    universe: bool = False,
+    max_points: int = 0,
 ) -> Path:
     """Capture and write a schema-validated TraceDocument JSON file."""
     adapter = _instantiate_adapter(
         adapter_name, model_id=model_id, device=device, dtype=dtype
     )
+    spaces = None
+    if universe:
+        if adapter_name == "hf" and model_id:
+            spaces = load_hf_universes(model_id, normalization)
+        else:
+            mock = "mock_dense" if isinstance(adapter, MockDenseAdapter) else "mock_qwen4"
+            spaces = mock_universes(mock, seed=seed, prompt=prompt, normalization=normalization)
     trace_doc = adapter.generate_trace(
+        universes=spaces,
         prompt=prompt,
         num_tokens=num_tokens,
         seed=seed,
@@ -157,6 +172,8 @@ def export_trace(
         default_projection=default_projection,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
+    if spaces:
+        write_universe_pack(output.with_suffix(""), spaces, max_points, trace_ids(trace_doc))
     payload = trace_doc.model_dump_json(indent=indent if indent and indent > 0 else None)
     output.write_text(payload + "\n", encoding="utf-8")
     return output
@@ -201,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         normalization=args.normalization,
         default_projection=args.default_projection,
         indent=args.indent,
+        universe=args.universe,
+        max_points=args.max_points,
     )
     size_kb = out_path.stat().st_size / 1024.0
     label = f"{args.adapter} ({args.model_id})" if args.model_id else args.adapter

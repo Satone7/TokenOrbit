@@ -91,11 +91,15 @@ export function BottomTimelineBar({
             />
           </div>
           {steps.map((s) => {
-            const major = s.stage === "ple" || (s.stage === "attn" && s.isQsa);
+            const highlightedAttention =
+              s.stage === "attn" &&
+              (s.isQsa ||
+                (s.attnType === "standard" && trace.model.attention_pattern.includes("deltanet")));
+            const major = s.stage === "ple" || highlightedAttention;
             const color =
               s.stage === "ple"
                 ? VECTOR_COLORS.ple
-                : s.stage === "attn" && s.isQsa
+                : highlightedAttention
                   ? VECTOR_COLORS.qsa
                   : "#597084";
             return (

@@ -1,3 +1,5 @@
+import type { UniverseState } from "../universe/useUniverse";
+import { ModeSwitch } from "../universe/Controls";
 import { LanguageSwitch, useI18n } from "../i18n";
 import { ChevronDown, CircleHelp, Download, Radio, Square, Upload } from "lucide-react";
 import { useEffect, useRef, type ChangeEvent } from "react";
@@ -8,13 +10,14 @@ import { formatPct, formatTokenDisplay } from "../utils/traceTimeline";
 
 export interface TopTokenStripProps {
   trace: TraceDocument;
+  universe: UniverseState;
   activeTokenIndex: number;
   selectedSampleId: string;
   customFileName: string | null;
   liveStatus: LiveStreamStatus;
   onSelectToken: (index: number) => void;
   onSelectSample: (sampleId: string) => void;
-  onUploadFile: (file: File) => void;
+  onUploadFile: (files: File[]) => void;
   onExportJson: () => void;
   onOpenLiveDecode: () => void;
   onStopLiveDecode: () => void;
@@ -23,6 +26,7 @@ export interface TopTokenStripProps {
 
 export function TopTokenStrip({
   trace,
+  universe,
   activeTokenIndex,
   selectedSampleId,
   customFileName,
@@ -50,7 +54,7 @@ export function TopTokenStrip({
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      onUploadFile(file);
+      onUploadFile(Array.from(e.target.files ?? []));
       e.target.value = "";
     }
   };
@@ -122,6 +126,7 @@ export function TopTokenStrip({
             />
           </div>
         )}
+        <ModeSwitch u={universe} />
         <span
           className="model-meta"
           title={`${t.hiddenSize} · ${model.hidden_size} / v${trace.schema_version}`}
@@ -149,7 +154,8 @@ export function TopTokenStrip({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,application/json"
+            multiple
+            accept=".json,.bin,application/json"
             hidden
             onChange={handleFileChange}
           />

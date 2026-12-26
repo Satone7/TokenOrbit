@@ -108,6 +108,41 @@ cd frontend && npm install && npm run dev
 
 ---
 
+## 宇宙模式（Universe）
+
+按 **U** 在残差轨迹与词表宇宙之间切换。每颗星对应嵌入矩阵的一行，轨迹与星辰共享同一组词表主成分轴。关闭「叠加解码轨迹」可单独探索词表。
+
+- **两个内置样例**。模拟 Qwen4 每个空间各有 16,000 颗星，切换 `lm_head` 与 `embed_tokens` 可对比同一词元在两个独立空间的位置。真实 Qwen2.5 样例从全部 151,936 行中抽取 24,000 行，保留样例的提示词、生成词和逐层候选词。该模型的输入与输出共享矩阵，只保存一份星图。
+- **全量加载**。运行 `make dev`，确保本机 Hugging Face 缓存中已有 `Qwen/Qwen2.5-0.5B-Instruct` 的配置、权重和分词器。选择真实样例，在左侧点击「加载全量 151,936 颗星」。后端仅打开所需词表权重，按样例中的基投影全量词表。词表行数包含模型保留和填充的行，这些行用 `#ID` 标识。
+- **探照灯**。播放或拖动时间轴，选中子步的残差终点将照亮附近星辰。滑块设置三维半径，右栏列出可见类别中距离最近的 8 个词元。列表中的三维距离不等同于高维余弦相似度或预测概率。
+- **搜索与飞镜**。按 **/** 搜索 `Paris`、`巴黎`、文本片段或 `#59604`，按回车飞往匹配词元。也可以直接点击星辰，再点击浮动标签或右栏的 10 个近邻继续跳转。左栏可独显任一类别。点击「取消选中」或按 **R** 返回全景。
+
+### 导出与导入星图
+
+在 `backend/` 下运行以下命令。`--max-points 0` 表示全量，抽样只影响渲染数据，投影基始终从全量矩阵拟合。
+
+```bash
+# 单独导出本地 HF 权重目录或已缓存模型的词表
+uv run tokenorbit-universe --hf-model Qwen/Qwen2.5-0.5B-Instruct --max-points 0 -o out/qwen
+
+# 从 raw-v1 一次编译轨迹、逐层预测和同系星图
+uv run tokenorbit-compile ./raw --hf-model ./weights --universe --max-points 24000 -o out/demo.json
+
+# 也可通过 --trace 传入 raw-v1 目录或已对齐的同模型轨迹
+uv run tokenorbit-universe --hf-model ./weights --trace ./raw -o out/full
+
+# 直接运行 PyTorch 解码，捕获高维残差并导出对齐星图
+uv run tokenorbit-trace --adapter hf --model Qwen/Qwen2.5-0.5B-Instruct \
+  --prompt "The capital of France is" --max-new-tokens 8 --universe --max-points 24000 --output out/live.json
+
+# 生成模拟轨迹与两套独立星图
+uv run tokenorbit-universe --mock-qwen4 --max-points 16000 -o out/mock
+```
+
+将 `demo.json`、`demo.universe.json`、`demo.universe.bin` **一同拖入**浏览器，或在导入窗口多选三个文件。单独的旧版 JSON 仍可正常回放轨迹。仅有三维坐标时无法恢复高维残差，需使用原始抓包重新编译。可复现的 Qwen4 模拟轨迹可通过 `--mock-qwen4 --trace trace.json --seed 42` 补齐。详见[星图格式和坐标约定](shared/schema/universe-v1.md)。
+
+---
+
 ## 接入任意推理引擎（PC / 手机 / NPU / GPU）与 Agent SKILL
 
 **建议端侧只抓 L0，在主机补齐语义信息。** 对一个请求，记录 prefill 最后位置和后续逐步解码的 `h_0`、每层注意力与前馈相加后的未归一化残差，以及生成词元 ID。手机和 NPU 无需重算全词表输出头。主机负责反量化、归一化、三种线性投影与 Logit Lens。
@@ -189,6 +224,7 @@ TokenOrbit/
 ├── shared/
 │   └── schema/
 │       ├── raw-capture-v1.md       # 跨平台原始张量与步骤记录协议
+│       ├── universe-v1.md          # 词表星图格式、二进制布局与投影基
 │       ├── trace-protocol.md       # Trace JSON v1.0.0 协议与数学不变量规范
 │       ├── trace.ts                # 共享 TypeScript 类型定义（前端 @shared/schema 复用）
 │       └── trace.schema.json       # Pydantic 导出的标准 JSON Schema
@@ -197,6 +233,7 @@ TokenOrbit/
 │   │   ├── raw_capture.py          # 原始记录校验、字节序、量化与填充
 │   │   ├── raw_compiler.py         # tokenorbit-compile CLI、截断恢复和闭合检查
 │   │   ├── raw_lens.py             # 读取目标权重及离线逐层预测
+│   │   ├── universe.py             # 随机 PCA、词表权重提取、分类与星图打包
 │   │   ├── schema.py               # Pydantic v2 Schema 与高维 RawCapture 结构
 │   │   ├── normalization.py        # 范数-方向解耦（unit_sphere / rms_norm / none）与 MoE 差分分解
 │   │   ├── projector.py            # 3 种严格正交线性 3D 投影器
@@ -228,6 +265,7 @@ TokenOrbit/
 - `GET /health`：服务健康状态与协议版本
 - `GET /api/v1/schema`：返回 `TraceDocument` JSON Schema
 - `GET /api/v1/models`：返回内置适配器、PyTorch/MPS/CUDA 硬件状态、内存缓存模型、本地 HF 缓存扫描结果及推荐模型列表
+- `GET /api/v1/universe/meta` 和 `GET /api/v1/universe/binary` 分别提供单个空间的元数据和二进制星图。支持 `adapter`、`model_id`、`space`、`max_points`、`normalization` 和可选 `basis_id`，同一进程内复用最近生成的星图。
 - `POST /api/v1/traces/generate`：同步生成 Trace JSON（支持 `mock_qwen4` / `mock_dense` / `hf`）
 - `WS /ws/v1/trace`：流式推流接口，按 `init → N×token → complete`（异常时 `error`）推送实时解码帧
 

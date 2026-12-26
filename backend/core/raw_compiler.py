@@ -39,6 +39,7 @@ from .schema import (
     TraceDocument,
 )
 from .trace_builder import build_trace_document
+from .universe import Space, Universe, load_hf_universes, trace_ids, write_universe_pack
 
 
 @dataclass
@@ -429,7 +430,7 @@ def closure_error(doc: TraceDocument) -> float:
         maximum = max(maximum, float(np.abs(diff).max()))
 
     for token in doc.tokens:
-        for view in token.projections.values():
+        for view in [*token.projections.values(), *(token.universe_projections or {}).values()]:
             previous = view.h0_3d
             for x in view.layers:
                 check(previous, x.h_pre_3d)
@@ -452,6 +453,7 @@ def compile_raw_capture(
     residual_tol: float = 1e-3,
     hf_model: str | Path | None = None,
     tokenizer: str | Path | None = None,
+    universes: dict[Space, Universe] | None = None,
 ) -> tuple[TraceDocument, CompileReport]:
     """Compile a complete offline TraceDocument v1 and return the validation report."""
     raw, report = load_raw_capture(
@@ -469,6 +471,7 @@ def compile_raw_capture(
             normalization=normalization,
             default_projection=default_projection,
             equation_atol=residual_tol,
+            universes=universes,
         )
         report.max_closure_error = closure_error(doc)
     if normalization == "unit_sphere" and report.max_closure_error >= 1e-12:
@@ -504,13 +507,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--validate-only", action="store_true", help="run all checks without writing JSON"
     )
+    parser.add_argument(
+        "--universe",
+        action="store_true",
+        help="also export a matching vocabulary pack using --hf-model",
+    )
+    parser.add_argument(
+        "--max-points", type=int, default=0, help="sample limit per space (0 = all)"
+    )
     args = parser.parse_args(argv)
+    if args.universe and not args.hf_model:
+        parser.error("--universe requires --hf-model")
     output = args.output
     if not args.validate_only and output is None:
         parser.error("--output is required unless --validate-only is set")
     try:
+        spaces = load_hf_universes(args.hf_model, args.normalization) if args.universe else None
         doc, report = compile_raw_capture(
             args.directory,
+            universes=spaces,
             normalization=args.normalization,
             default_projection=args.default_projection,
             hf_model=args.hf_model,
@@ -530,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
             }:
                 raise ValueError("output would overwrite the raw capture")
             output.parent.mkdir(parents=True, exist_ok=True)
+            if spaces:
+                write_universe_pack(output.with_suffix(""), spaces, args.max_points, trace_ids(doc))
             with NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=output.parent, delete=False
             ) as tmp:

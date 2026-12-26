@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import type { ProjectionMode, TokenTrace } from "@shared/schema";
+import type { TokenProjectionView, TokenTrace } from "@shared/schema";
 import { VECTOR_COLORS } from "../../constants/colors";
 import type { LayerVisibilityState, TimelineStep } from "../../types/visualizer";
 import { addVec3, scaleVec3 } from "../../utils/traceTimeline";
@@ -8,7 +8,7 @@ import { Beacon } from "./Beacon";
 
 export interface ResidualTrajectoryProps {
   token: TokenTrace;
-  projectionMode: ProjectionMode;
+  view: TokenProjectionView;
   steps: TimelineStep[];
   activeStepIndex: number;
   hoveredStepIndex: number | null;
@@ -21,7 +21,7 @@ export interface ResidualTrajectoryProps {
 
 export const ResidualTrajectory = memo(function ResidualTrajectory({
   token,
-  projectionMode,
+  view,
   steps,
   activeStepIndex,
   hoveredStepIndex,
@@ -31,8 +31,6 @@ export const ResidualTrajectory = memo(function ResidualTrajectory({
   onSelectStep,
   onHoverStep,
 }: ResidualTrajectoryProps) {
-  const view = token.projections[projectionMode];
-
   const { deltanet, qsa, ffn, ple, splitMoe } = visibility;
   const arrows = useMemo(() => {
     const result: Arrow[] = [];

@@ -165,6 +165,11 @@ export interface LayerTrace {
   moe: MoELayerMetrics | null;
 }
 
+export type UniverseSpace = "output" | "input";
+export interface UniverseProjectionView extends TokenProjectionView {
+  basis_id: string;
+}
+
 export interface TokenTrace {
   step_index: number;
   input_token: TokenRef;
@@ -173,6 +178,8 @@ export interface TokenTrace {
   embedding: EmbeddingNode;
   layers: LayerTrace[];
   projections: Record<ProjectionMode, TokenProjectionView>;
+  /** Optional vocabulary PCA. Tied embeddings share the output view. */
+  universe_projections?: Partial<Record<UniverseSpace, UniverseProjectionView>> | null;
 }
 
 export interface TraceDocument {

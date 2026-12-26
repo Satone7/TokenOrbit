@@ -1,3 +1,7 @@
+import type { UniverseState } from "../../universe/useUniverse";
+import { colors, point } from "../../universe/pack";
+import { TokenSearch, UniverseNotice } from "../../universe/Controls";
+import { UniverseStarfield } from "./UniverseStarfield";
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Focus, Info, RotateCcw, Move3D } from "lucide-react";
@@ -38,11 +42,13 @@ function CameraController({
   step,
   scale,
   preset,
+  flight,
   onMove,
 }: {
   step: TimelineStep;
   scale: number;
   preset: Preset | null;
+  flight: { target: Vec3; distance: number } | null;
   onMove: () => void;
 }) {
   const controls = useRef<OrbitControlsImpl>(null);
@@ -52,7 +58,19 @@ function CameraController({
   const focus = preset === "focus" ? step : null;
 
   useEffect(() => {
-    if (!controls.current || !preset) return;
+    if (!controls.current) return;
+    if (!preset) {
+      if (flight) {
+        const target = new THREE.Vector3(...flight.target);
+        const eye = camera.position
+          .clone()
+          .sub(controls.current.target)
+          .setLength(flight.distance)
+          .add(target);
+        destination.current = { eye, target };
+      }
+      return;
+    }
     const target = new THREE.Vector3();
     const eye = new THREE.Vector3(...cameraPosition);
     const distance = Math.max(3.46, (3.2 * size.height) / size.width);
@@ -71,12 +89,12 @@ function CameraController({
       eye.setLength(distance);
     }
     destination.current = { eye, target };
-  }, [camera, preset, focus, scale, size.width, size.height]);
+  }, [camera, preset, focus, scale, size.width, size.height, flight]);
   useFrame((_, dt) => {
     const dest = destination.current,
       orbit = controls.current;
     if (!dest || !orbit) return;
-    const k = 1 - Math.exp(-16 * dt);
+    const k = 1 - Math.exp((flight ? -8 : -16) * Math.min(0.05, dt));
     camera.position.lerp(dest.eye, k);
     orbit.target.lerp(dest.target, k);
     if (
@@ -117,6 +135,7 @@ function CameraController({
 
 export interface ResidualSceneCanvasProps {
   trace: TraceDocument;
+  universe: UniverseState;
   activeTokenIndex: number;
   projectionMode: ProjectionMode;
   steps: TimelineStep[];
@@ -133,6 +152,7 @@ export interface ResidualSceneCanvasProps {
 
 export function ResidualSceneCanvas({
   trace,
+  universe: u,
   activeTokenIndex,
   projectionMode,
   steps,
@@ -147,32 +167,81 @@ export function ResidualSceneCanvas({
   onSelectToken,
 }: ResidualSceneCanvasProps) {
   const token = trace.tokens[activeTokenIndex] ?? trace.tokens[0];
-  const view = token.projections[projectionMode];
+  const view = u.view ?? token.projections[projectionMode];
+  const { stars, selected, neighbors, select, selection } = u;
+  const showPath = (!u.enabled || !!stars) && (!stars || u.overlay);
 
   const [hoveredAnchorIdx, setHoveredAnchorIdx] = useState<number | null>(null);
   const labelDomRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
-  const sceneScale = useMemo(() => computeViewScale(view), [view]);
+  const sceneScale = useMemo(() => {
+    if (!stars) return computeViewScale(view);
+    const scale = (trace.model.is_mock ? 0.98 : 1.12) / stars.meta.radius;
+    return showPath && view.metadata.normalization !== "unit_sphere"
+      ? Math.min(scale, computeViewScale(view))
+      : scale;
+  }, [view, stars, trace.model.is_mock, showPath]);
+  const flight = useMemo(
+    () =>
+      stars && selected >= 0 && selection
+        ? {
+            target: scaleVec3(point(stars, selected), sceneScale),
+            distance: THREE.MathUtils.clamp(
+              (neighbors.at(-1)?.distance ?? 0.15) * sceneScale * 3.85,
+              0.055,
+              2.25
+            ),
+          }
+        : null,
+    [stars, selected, selection, neighbors, sceneScale]
+  );
 
   const { t } = useI18n();
   const [preset, setPreset] = useState<Preset | null>("perspective");
   useEffect(() => {
     setPreset("perspective");
-  }, [resetCounter]);
+    u.clear();
+  }, [resetCounter, u.clear]);
+  useEffect(() => {
+    setPreset(flight ? null : "perspective");
+  }, [flight, u.enabled]);
   useEffect(() => {
     setHoveredAnchorIdx(null);
   }, [view, visibility.anchors]);
   const active = steps[activeStepIndex];
   const path = useMemo(
-    () => steps.map((s) => scaleVec3(s.endPos, sceneScale)),
-    [steps, sceneScale]
+    () => (showPath ? steps.map((s) => scaleVec3(s.endPos, sceneScale)) : []),
+    [steps, sceneScale, showPath]
   );
 
   const screenLabels = useMemo<ScreenLabelItem[]>(() => {
     const labels: ScreenLabelItem[] = [];
     const { axis_labels, explained_variance_ratio: evr } = view.metadata;
     const showAnchors = visibility.anchors && visibility.anchorLabels;
-    if (visibility.unitSphere)
+    if (stars && selected >= 0) {
+      for (const i of [selected, ...neighbors.map((n) => n.index)]) {
+        const color = colors[stars.categories[i]];
+        labels.push({
+          id: "star-" + i,
+          position: scaleVec3(point(stars, i), sceneScale),
+          color,
+          priority: i === selected ? 7 : 2,
+          content: (
+            <button
+              className="anchor-chip sky-chip"
+              style={{ borderColor: color + "99" }}
+              onClick={() => select(i)}
+              title={stars.texts[i]}
+            >
+              <i className="dot" style={{ color }} />
+              <code>{formatTokenDisplay(stars.texts[i], true) || "#" + stars.ids[i]}</code>
+              {i === selected && <span>#{stars.ids[i]}</span>}
+            </button>
+          ),
+        });
+      }
+    }
+    if (!u.enabled && visibility.unitSphere)
       axis_labels.forEach((label, i) => {
         const position: Vec3 = [0, 0, 0];
         position[i] = AXIS_EXTENT;
@@ -195,7 +264,7 @@ export function ResidualSceneCanvas({
           ),
         });
       });
-    if (visibility.anchors)
+    if (!u.enabled && visibility.anchors)
       view.anchors.forEach((a, i) => {
         const hover = hoveredAnchorIdx === i || (a.role === "input" && hoveredStepIndex === 0);
         if (!visibility.anchorLabels && !hover) return;
@@ -218,7 +287,7 @@ export function ResidualSceneCanvas({
         });
       });
     const hovered = hoveredStepIndex === null ? null : steps[hoveredStepIndex];
-    if (hovered) {
+    if (hovered && selected < 0 && showPath) {
       const state = token.layers[hovered.layerIdx] ?? token.embedding;
       const best = state.logit_lens.top_k[0];
       labels.push({
@@ -253,6 +322,12 @@ export function ResidualSceneCanvas({
     steps,
     token,
     t,
+    stars,
+    selected,
+    neighbors,
+    select,
+    showPath,
+    u.enabled,
     visibility.unitSphere,
     visibility.anchors,
     visibility.anchorLabels,
@@ -279,67 +354,87 @@ export function ResidualSceneCanvas({
     { show: model.has_ple && visibility.ple, color: VECTOR_COLORS.ple, label: "PLE" },
   ].filter((m) => m.show);
   const warning =
-    visibility.ghostTrails && trace.tokens.length > 1 && projectionMode !== "global_pca";
+    !u.enabled &&
+    visibility.ghostTrails &&
+    trace.tokens.length > 1 &&
+    projectionMode !== "global_pca";
   return (
     <div className="stage" style={{ cursor: hoveredStepIndex !== null ? "pointer" : "grab" }}>
       <Canvas dpr={[1, 2]} camera={cameraOptions} gl={glOptions}>
         <CameraController
           step={active}
           scale={sceneScale}
-          preset={preset}
+          preset={!showPath && preset === "focus" ? "perspective" : preset}
+          flight={flight}
           onMove={() => setPreset(null)}
         />
         <ProjectedLabelsSync items={screenLabels} domRefs={labelDomRefs} path={path} />
-        <Starlight />
-        <UnitSphereAndAxes visible={visibility.unitSphere} />
+        <Starlight universe={u.enabled} />
+        {stars && (
+          <UniverseStarfield
+            blockPick={showPath && hoveredStepIndex !== null}
+            u={u}
+            stars={stars}
+            scale={sceneScale}
+            center={active.endPos}
+          />
+        )}
+        <UnitSphereAndAxes visible={!u.enabled && visibility.unitSphere} />
         <GhostTrails
           tokens={trace.tokens}
           activeTokenIndex={activeTokenIndex}
           projectionMode={projectionMode}
           sceneScale={sceneScale}
-          visible={visibility.ghostTrails}
+          visible={!u.enabled && visibility.ghostTrails}
           onSelectToken={onSelectToken}
         />
-        <ResidualTrajectory
-          token={token}
-          projectionMode={projectionMode}
-          steps={steps}
-          activeStepIndex={activeStepIndex}
-          hoveredStepIndex={hoveredStepIndex}
-          progressiveMode={progressiveMode}
-          visibility={visibility}
-          sceneScale={sceneScale}
-          onSelectStep={onSelectStep}
-          onHoverStep={onHoverStep}
-        />
+        {showPath && (
+          <ResidualTrajectory
+            token={token}
+            view={view}
+            steps={steps}
+            activeStepIndex={activeStepIndex}
+            hoveredStepIndex={hoveredStepIndex}
+            progressiveMode={progressiveMode}
+            visibility={visibility}
+            sceneScale={sceneScale}
+            onSelectStep={onSelectStep}
+            onHoverStep={onHoverStep}
+          />
+        )}
         <VocabAnchors
           h0={view.h0_3d}
           anchors={view.anchors}
           sceneScale={sceneScale}
-          visible={visibility.anchors}
+          visible={!u.enabled && visibility.anchors}
           hoveredAnchorIdx={hoveredAnchorIdx}
           onHoverAnchor={setHoveredAnchorIdx}
         />
       </Canvas>
       <ProjectedLabelsLayer items={screenLabels} domRefs={labelDomRefs} />
+      {u.enabled && !stars && <UniverseNotice u={u} />}
       <div className="stage-heading">
-        <div className="decode-pair">
-          <span className="eyebrow">{t.title}</span>
-          <div className="flex gap-2 items-center">
-            <code title={token.input_token.token}>
-              {formatTokenDisplay(token.input_token.token)}
-            </code>
-            <span className="text-slate-500">→</span>
-            <code title={token.output_token.token}>
-              {formatTokenDisplay(token.output_token.token)}
-            </code>
-            {token.output_prob > 0 && (
-              <span className="text-xs text-slate-300 tabular-nums">
-                {formatPct(token.output_prob)}
-              </span>
-            )}
+        {stars ? (
+          <TokenSearch u={u} />
+        ) : (
+          <div className="decode-pair">
+            <span className="eyebrow">{t.title}</span>
+            <div className="flex gap-2 items-center">
+              <code title={token.input_token.token}>
+                {formatTokenDisplay(token.input_token.token)}
+              </code>
+              <span className="text-slate-500">→</span>
+              <code title={token.output_token.token}>
+                {formatTokenDisplay(token.output_token.token)}
+              </code>
+              {token.output_prob > 0 && (
+                <span className="text-xs text-slate-300 tabular-nums">
+                  {formatPct(token.output_prob)}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <div className="segmented camera-tools">
           <button
             aria-pressed={preset === "perspective"}
@@ -363,14 +458,16 @@ export function ResidualSceneCanvas({
           >
             {t.top}
           </button>
-          <button
-            aria-pressed={preset === "focus"}
-            title={t.focusHint}
-            onClick={() => setPreset(preset === "focus" ? "perspective" : "focus")}
-          >
-            <Focus size={14} />
-            {t.focus}
-          </button>
+          {showPath && (
+            <button
+              aria-pressed={preset === "focus"}
+              title={t.focusHint}
+              onClick={() => setPreset(preset === "focus" ? "perspective" : "focus")}
+            >
+              <Focus size={14} />
+              {t.focus}
+            </button>
+          )}
           <button title={`${t.reset} (R)`} aria-label={t.reset} onClick={onResetCamera}>
             <RotateCcw size={14} />
           </button>
@@ -378,20 +475,28 @@ export function ResidualSceneCanvas({
       </div>
       <div className="stage-footer">
         <div className="flex items-center gap-3">
-          {legend.map((m) => (
-            <span key={m.color} className="flex items-center gap-1.5">
-              <i className="dot" style={{ color: m.color }} />
-              {m.label}
-            </span>
-          ))}
+          {showPath ? (
+            legend.map((m) => (
+              <span key={m.color} className="flex items-center gap-1.5">
+                <i className="dot" style={{ color: m.color }} />
+                {m.label}
+              </span>
+            ))
+          ) : (
+            <span>{t.sky.explore}</span>
+          )}
         </div>
-        {warning ? (
+        {selected >= 0 ? (
+          <button className="sky-unlock" onClick={u.clear}>
+            {t.sky.cancel} ×
+          </button>
+        ) : warning ? (
           <span className="text-amber-200 flex items-center gap-1">
             <Info size={13} />
             {t.ghostNotice}
           </span>
         ) : (
-          <span>{t.gestures}</span>
+          <span>{stars ? t.sky.gestures : t.gestures}</span>
         )}
       </div>
     </div>

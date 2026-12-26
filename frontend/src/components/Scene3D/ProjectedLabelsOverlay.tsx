@@ -25,7 +25,7 @@ function place(
   priority: number
 ) {
   const side = point.x < width * 0.5 ? -1 : 1;
-  const gap = priority === 1 ? 12 : priority === 0 ? 34 : 22;
+  const gap = priority === 7 ? 39 : priority === 1 ? 12 : priority === 0 ? 34 : 22;
   const candidates = [side, -side].flatMap((sign) =>
     [0, -1, 1, -2, 2, -3, 3].map((row) => ({
       x: point.x + sign * (gap + w / 2),
@@ -101,9 +101,16 @@ export function ProjectedLabelsSync({ items, domRefs, path }: LabelProps & { pat
         guard.push({ x: p.x + ((prev.x - p.x) * j) / n, y: p.y + ((prev.y - p.y) * j) / n });
     });
     for (const label of items) {
-      if (label.id.startsWith("anchor-")) guard.push(project(label.position));
+      if (label.id.startsWith("anchor-") || label.id.startsWith("star-"))
+        guard.push(project(label.position));
     }
     const occupied: Rect[] = [];
+    for (const item of items) {
+      if (item.priority === 7) {
+        const p = project(item.position);
+        if (Math.abs(p.z) <= 1) occupied.push({ x: p.x - 30, y: p.y - 30, w: 60, h: 60 });
+      }
+    }
     const labels = cache.ordered.map((item) => {
       const el = domRefs.current.get(item.id);
       return { item, el, w: el?.offsetWidth ?? 0, h: el?.offsetHeight ?? 0 };
@@ -127,10 +134,11 @@ export function ProjectedLabelsSync({ items, domRefs, path }: LabelProps & { pat
         ? undefined
         : place(p, w, h, width, height, occupied, guard, item.priority);
       if (!box) {
-        el.style.opacity = "0";
+        el.style.visibility = "hidden";
         continue;
       }
       occupied.push(box);
+      el.style.visibility = "visible";
       el.style.opacity = item.priority === 0 ? ".83" : "1";
       el.style.transform = `translate3d(${Math.round(box.x)}px,${Math.round(box.y)}px,0)`;
       const line = el.firstElementChild as HTMLElement;

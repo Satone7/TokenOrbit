@@ -22,6 +22,7 @@ from core.schema import (
     TraceDocument,
 )
 from core.trace_builder import build_trace_document
+from core.universe import Space, Universe
 
 
 @dataclass
@@ -109,6 +110,7 @@ class BaseModelAdapter(ABC):
         default_projection: ProjectionMode = "semantic_target",
         top_k_logit_lens: int = 5,
         top_k_anchors: int = 6,
+        universes: dict[Space, Universe] | None = None,
     ) -> TraceDocument:
         """Capture a raw decode trace and compile it into a full 3D `TraceDocument`."""
         raw = self.capture_raw_trace(
@@ -124,4 +126,5 @@ class BaseModelAdapter(ABC):
             default_projection=default_projection,
             top_k_logit_lens=top_k_logit_lens,
             top_k_anchors=top_k_anchors,
+            universes=universes,
         )

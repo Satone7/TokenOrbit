@@ -8,7 +8,7 @@ dependencies = [
     "fastapi>=0.115.0",
     "huggingface-hub>=0.26.0",
     "numpy>=1.26.0",
-    "pydantic>=2.7.0",
+    "pydantic>=2.12.0",
     "safetensors>=0.4.5",
     "torch>=2.4.0",
     "transformers>=4.46.0",
@@ -22,6 +22,7 @@ dev = [
 ]
 
 [project.scripts]
+tokenorbit-universe = "core.universe_cli:main"
 tokenorbit-compile = "core.raw_compiler:main"
 tokenorbit-mock = "adapters.cli:main"
 tokenorbit-trace = "adapters.cli:main"
