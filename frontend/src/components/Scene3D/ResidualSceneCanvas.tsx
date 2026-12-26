@@ -176,11 +176,11 @@ export function ResidualSceneCanvas({
 
   const sceneScale = useMemo(() => {
     if (!stars) return computeViewScale(view);
-    const scale = (trace.model.is_mock ? 0.98 : 1.12) / stars.meta.radius;
+    const scale = (!u.browseName && trace.model.is_mock ? 0.98 : 1.12) / stars.meta.radius;
     return showPath && view.metadata.normalization !== "unit_sphere"
       ? Math.min(scale, computeViewScale(view))
       : scale;
-  }, [view, stars, trace.model.is_mock, showPath]);
+  }, [view, stars, trace.model.is_mock, showPath, u.browseName]);
   const flight = useMemo(
     () =>
       stars && selected >= 0 && selection

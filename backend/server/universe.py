@@ -9,7 +9,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from core.schema import NormalizationMode
 from core.universe import (
@@ -21,6 +21,7 @@ from core.universe import (
     mock_universes,
 )
 
+from .asset_hub import AssetHub, local_origin
 from .model_manager import ModelManager
 
 
@@ -31,18 +32,22 @@ class UniverseCache:
         self.frames = OrderedDict()
         self.packs = OrderedDict()
 
-    def frames_for(self, adapter, model_id, normalization, seed=42, prompt=None, basis_id=None):
+    def frames_for(
+        self, adapter, model_id, normalization, seed=42, prompt=None, basis_id=None, revision=None
+    ):
         key = (
             (adapter, None, normalization, seed, prompt)
             if adapter != "hf"
-            else (adapter, model_id, normalization)
+            else (adapter, model_id, normalization, revision)
         )
         with self.lock:
             if basis_id:
                 # Live mock captures can have a private prompt. Look up the
                 # already generated frame by digest without putting prompts in URLs.
                 for k, spaces in reversed(self.frames.items()):
-                    if k[:3] == key[:3] and any(u.basis_id == basis_id for u in spaces.values()):
+                    if (k == key or (adapter != "hf" and k[:3] == key[:3])) and any(
+                        u.basis_id == basis_id for u in spaces.values()
+                    ):
                         self.frames.move_to_end(k)
                         return spaces
             if key in self.frames:
@@ -90,27 +95,33 @@ class UniverseCache:
             logging.getLogger(__name__).warning("Vocabulary projection unavailable: %s", exc)
             return None
 
-    def get(self, adapter, model_id, space, limit, normalization, basis_id):
+    def get(self, adapter, model_id, space, limit, normalization, basis_id, revision=None):
         with self.lock:
-            frames = self.frames_for(adapter, model_id, normalization, basis_id=basis_id)
+            frames = self.frames_for(
+                adapter, model_id, normalization, basis_id=basis_id, revision=revision
+            )
+            if space not in frames and not frames["output"].is_tied:
+                raise ValueError("The input embedding shard is not installed")
             u = frames.get(space, frames["output"])
             if basis_id and u.basis_id != basis_id:
                 raise ValueError("Trace and vocabulary basis IDs differ")
             # Equal PCA bases can still have different token dictionaries or roles.
             key = (u, limit)
             if key not in self.packs:
-                self.packs[key] = encode_universe_pack(u, limit)
+                meta, data = encode_universe_pack(u, limit)
+                self.packs[key] = ({**meta, "available_spaces": list(frames)}, data)
                 if len(self.packs) > 8:
                     self.packs.popitem(last=False)
             self.packs.move_to_end(key)
             return self.packs[key]
 
 
-def universe_router(cache: UniverseCache) -> APIRouter:
+def universe_router(cache: UniverseCache, hub: AssetHub) -> APIRouter:
     router = APIRouter()
 
     def resolve(
-        adapter: Literal["mock_qwen4", "mock_dense", "hf"] = "mock_qwen4",
+        request: Request,
+        adapter: Literal["mock_qwen4", "mock_dense", "hf", "catalog", "local"] = "mock_qwen4",
         model_id: str | None = None,
         space: Space = "output",
         max_points: int = Query(0, ge=0),
@@ -118,7 +129,19 @@ def universe_router(cache: UniverseCache) -> APIRouter:
         basis_id: str | None = None,
     ):
         try:
-            return cache.get(adapter, model_id, space, max_points, normalization, basis_id)
+            revision = None
+            if adapter in ("catalog", "local"):
+                local_origin(request)
+                result = hub.map_or_head(
+                    adapter, model_id or "", space, max_points, normalization, basis_id
+                )
+                if not isinstance(result, Path):
+                    return result
+                adapter, model_id = "hf", str(result)
+                revision = result.stat().st_mtime_ns
+            return cache.get(
+                adapter, model_id, space, max_points, normalization, basis_id, revision
+            )
         except (ValueError, OSError, RuntimeError, KeyError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

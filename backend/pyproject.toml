@@ -7,9 +7,10 @@ dependencies = [
     "accelerate>=1.0.0",
     "fastapi>=0.115.0",
     "huggingface-hub>=0.26.0",
+    "ijson>=3.3",
     "numpy>=1.26.0",
     "pydantic>=2.12.0",
-    "safetensors>=0.4.5",
+    "safetensors>=0.8.0",
     "torch>=2.4.0",
     "transformers>=4.46.0",
     "uvicorn[standard]>=0.32.0",
@@ -22,6 +23,7 @@ dev = [
 ]
 
 [project.scripts]
+tokenorbit-pack-head = "core.head_packager:main"
 tokenorbit-universe = "core.universe_cli:main"
 tokenorbit-compile = "core.raw_compiler:main"
 tokenorbit-mock = "adapters.cli:main"
@@ -33,6 +35,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["core", "adapters", "server"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"../assets/model-catalog.json" = "core/model-catalog.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

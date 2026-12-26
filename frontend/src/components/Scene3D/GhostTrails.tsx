@@ -1,3 +1,4 @@
+import { ghostIndices } from "../../utils/tokenWindow";
 import { Beacon } from "./Beacon";
 import { Line } from "@react-three/drei";
 import { memo, useMemo } from "react";
@@ -25,21 +26,20 @@ export const GhostTrails = memo(function GhostTrails({
 }: GhostTrailsProps) {
   const trails = useMemo(() => {
     if (!visible) return [];
-    return tokens
-      .filter((tok) => tok.step_index !== activeTokenIndex)
-      .map((tok) => {
-        const view = tok.projections[projectionMode];
-        const pts: Vec3[] = [scaleVec3(view.h0_3d, sceneScale)];
-        for (const l of view.layers) {
-          pts.push(scaleVec3(l.h_out_3d, sceneScale));
-        }
-        return {
-          stepIndex: tok.step_index,
-          points: pts,
-          endPoint: pts[pts.length - 1],
-          color: GHOST_PALETTE[tok.step_index % GHOST_PALETTE.length],
-        };
-      });
+    return ghostIndices(tokens.length, activeTokenIndex).map((index) => {
+      const tok = tokens[index];
+      const view = tok.projections[projectionMode];
+      const pts: Vec3[] = [scaleVec3(view.h0_3d, sceneScale)];
+      for (const l of view.layers) {
+        pts.push(scaleVec3(l.h_out_3d, sceneScale));
+      }
+      return {
+        stepIndex: tok.step_index,
+        points: pts,
+        endPoint: pts[pts.length - 1],
+        color: GHOST_PALETTE[tok.step_index % GHOST_PALETTE.length],
+      };
+    });
   }, [tokens, activeTokenIndex, projectionMode, sceneScale, visible]);
 
   if (!visible || trails.length === 0) return null;

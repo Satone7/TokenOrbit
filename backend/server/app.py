@@ -5,6 +5,8 @@ REST endpoints:
   - GET  /api/v1/schema             JSON Schema generated from `TraceDocument`
   - GET  /api/v1/models             Builtin adapters, runtime hardware, cached/local HF models, recommended models
   - GET  /api/v1/traces/sample      Cached default Qwen4-35B-A3B mock trace
+  - GET  /api/v1/catalog           Release catalog, local bundles and download progress
+  - GET  /api/v1/local-traces      Summaries of local-only captures
   - GET  /api/v1/universe/meta     Vocabulary map description and projection basis
   - GET  /api/v1/universe/binary   Packed vocabulary stars and UTF-8 dictionary
   - POST /api/v1/traces/mock        Backward-compatible mock trace endpoint
@@ -36,8 +38,8 @@ from core.schema import (
     TraceDocument,
 )
 from core.trace_builder import StreamingTraceAssembler
-from .universe import UniverseCache, universe_router
 
+from .asset_hub import AssetHub, asset_router
 from .model_manager import (
     RECOMMENDED_MODELS,
     ModelManager,
@@ -45,6 +47,7 @@ from .model_manager import (
     runtime_capabilities,
     scan_local_hf_cache,
 )
+from .universe import UniverseCache, universe_router
 
 
 class MockTraceRequest(BaseModel):
@@ -85,7 +88,9 @@ def _next_or_sentinel(iterator: Any) -> Any:
         return _SENTINEL
 
 
-def create_app(model_manager: ModelManager | None = None) -> FastAPI:
+def create_app(
+    model_manager: ModelManager | None = None, *, asset_hub: AssetHub | None = None
+) -> FastAPI:
     manager = model_manager or default_model_manager
 
     application = FastAPI(
@@ -95,7 +100,10 @@ def create_app(model_manager: ModelManager | None = None) -> FastAPI:
     )
     application.state.model_manager = manager
     universe_cache = UniverseCache(manager)
-    application.include_router(universe_router(universe_cache))
+    hub = asset_hub or AssetHub()
+    application.state.asset_hub = hub
+    application.include_router(asset_router(hub))
+    application.include_router(universe_router(universe_cache, hub))
 
     application.add_middleware(
         CORSMiddleware,

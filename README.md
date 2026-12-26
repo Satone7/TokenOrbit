@@ -143,6 +143,66 @@ uv run tokenorbit-universe --mock-qwen4 --max-points 16000 -o out/mock
 
 ---
 
+## 模型库、离线词头与本地演示
+
+运行 `make dev` 后打开顶栏的 **模型库 / Model Hub**。模型清单随应用分发，只有点击刷新或下载时，后端才会联系 GitHub。默认直连，必要时可填可信的 HTTP(S) 加速前缀。浏览器会记住前缀，刷新失败时仍可使用本地清单。未连接后端时，面板提供 [GitHub Releases](https://github.com/Satone7/TokenOrbit/releases) 入口。
+
+| 用途 | 下载项 | 可以做什么 |
+| --- | --- | --- |
+| 浏览词表 | 宇宙星空包 | 直接打开全量星空，搜索词元和邻域。双空间模型可切换输入与输出 |
+| 补算逐层预测 | 输出头 | 用 `lm_head`、分词器及可用的最终归一化权重运行 Logit Lens，生成输出空间 |
+| 对比输入与输出 | 完整双词头 | 额外安装 `embed_tokens`。从输出头升级时复用已校验的本地权重 |
+| 共享嵌入模型 | 共享词头 | 一份矩阵承担输入与输出，星图也只保存一份 |
+
+下载可取消。后端流式写入临时文件，逐项核对字节数和 SHA-256，只解出允许的普通文件，验证后切换到正式目录。面板可分别删除星图与权重。清单中的四个 Qwen 条目在真实资产发布前显示「待发布」。词头包仅供离线读出和词表投影，实时生成仍需完整模型。
+
+### 发布者打包
+
+从仓库根目录执行。先在本地核对源模型许可、分发资格和归属文件，按需保留原始许可及通知。
+
+```bash
+uv run --project backend tokenorbit-pack-head \
+  --source /models/Qwen4-35B-A3B --slug qwen4-35b-a3b \
+  --model-id Qwen/Qwen4-35B-A3B --display-name Qwen4-35B-A3B \
+  --license Apache-2.0 --output-dir /tmp/release-out \
+  --release-base-url https://github.com/Satone7/TokenOrbit/releases/download/model-assets-v1 \
+  --update-catalog assets/model-catalog.json
+```
+
+工具按索引和 Safetensors 偏移读取目标张量，保留原始精度。单文件与多分片布局均可。`tokenizer-compat/` 中的标准分词器会平铺到包根目录。每个资产必须小于 2,000,000,000 字节。`--update-catalog` 会把 URL、大小、SHA-256 和 `published: true` 写入指定的本地清单。命令不上传文件，请在 Release 文件就绪后再发布清单。可省略该参数，先检查标准输出中的条目。
+
+| Release 文件 | 手动安装到缓存根目录下的位置 |
+| --- | --- |
+| `<slug>-meta.tar.gz` | 解压至 `heads/<slug>/`，内含配置、分词器、精简索引、投影基及可选归一化与混合器权重 |
+| `<slug>-lm-head.safetensors` | 改名为 `heads/<slug>/lm_head.safetensors` |
+| `<slug>-embed-tokens.safetensors` | 双空间模型改名为 `heads/<slug>/embed_tokens.safetensors` |
+| `<slug>-universe.tar.gz` | 解压至 `universes/<slug>/` 得到 `universe.json` 与 `universe.bin` |
+
+手动安装完整词头时请下载清单列出的所有权重分片。图形界面单独安装输出头时会自动移除索引中未下载的输入分片。词头目录可以直接传给 `tokenorbit-compile` 和 `tokenorbit-universe`。
+
+### 从手机抓包到本地轨迹库
+
+```bash
+export TOKENORBIT_CACHE_DIR="${TOKENORBIT_CACHE_DIR:-$HOME/.cache/tokenorbit}"
+export TOKENORBIT_LOCAL_TRACES_DIR="${TOKENORBIT_LOCAL_TRACES_DIR:-$TOKENORBIT_CACHE_DIR/local-traces}"
+HEAD="$TOKENORBIT_CACHE_DIR/heads/qwen4-35b-a3b"
+mkdir -p "$TOKENORBIT_LOCAL_TRACES_DIR/phone-demo"
+uv run --project backend tokenorbit-compile /path/to/raw-v1 --hf-model "$HEAD" \
+  --lens-norm auto --universe -o "$TOKENORBIT_LOCAL_TRACES_DIR/phone-demo/trace.json"
+```
+
+`--lens-norm` 只控制 Logit Lens 的读出。原有 `--normalization` 继续控制三维投影。
+
+- `auto` 优先使用检查点中的一维最终归一化权重。缺少该权重且 `manifest.json` 的 `device_info` 明确标注 `"post_norm": true` 或 `"output_hc_mixer_applied": true` 时，跳过归一化。其他缺权重情况回退为单位权重 RMSNorm。
+- `none` 直接以 `lm_head` 读取已归约的向量。Qwen4 和 Qwen3.8 的四路残差需先在推理引擎中通过输出 HC mixer 归约。若捕获点在归约后且清单缺少标记，可显式选择此项。
+- `rmsnorm` 强制使用 RMSNorm，缺少一维权重时使用全 1 向量及模型的 `rms_norm_eps`。查看编译报告的 `lens_norm` 和 `norm_source` 可确认实际路径。
+
+缓存根目录默认为 `~/.cache/tokenorbit`，下设 `heads/`、`universes/`、`.downloads/` 和 `local-traces/`。需要更换位置时，在启动后端前设置上面的环境变量。私有轨迹目录支持顶层 `*.json` 或子目录中的 `trace.json`。可在轨迹旁放置 `universe.json` 与 `universe.bin`，也支持编译器导出的同名前缀星图。打开或重新打开模型库会重新扫描本地演示，随后在顶部样本菜单的「本地演示轨迹」组选取。使用带有宇宙投影的轨迹时，优先读取同目录星图，再匹配已安装的模型包并核对投影基。长序列可直接输入词元序号跳转，词元栏最多挂载 64 个生成词元，幽灵轨迹最多显示 48 条。
+
+私有轨迹只通过本地后端读取，不会随下载或刷新发送给 GitHub。请将服务绑定到回环地址并将演示文件保留在仓库外，`local-demos/` 和 `*.local-trace.json` 也已加入 Git 忽略规则。
+
+---
+
 ## 接入任意推理引擎（PC / 手机 / NPU / GPU）与 Agent SKILL
 
 **建议端侧只抓 L0，在主机补齐语义信息。** 对一个请求，记录 prefill 最后位置和后续逐步解码的 `h_0`、每层注意力与前馈相加后的未归一化残差，以及生成词元 ID。手机和 NPU 无需重算全词表输出头。主机负责反量化、归一化、三种线性投影与 Logit Lens。
@@ -265,7 +325,7 @@ TokenOrbit/
 - `GET /health`：服务健康状态与协议版本
 - `GET /api/v1/schema`：返回 `TraceDocument` JSON Schema
 - `GET /api/v1/models`：返回内置适配器、PyTorch/MPS/CUDA 硬件状态、内存缓存模型、本地 HF 缓存扫描结果及推荐模型列表
-- `GET /api/v1/universe/meta` 和 `GET /api/v1/universe/binary` 分别提供单个空间的元数据和二进制星图。支持 `adapter`、`model_id`、`space`、`max_points`、`normalization` 和可选 `basis_id`，同一进程内复用最近生成的星图。
+- `GET /api/v1/universe/meta` 和 `GET /api/v1/universe/binary` 分别提供单个空间的元数据和二进制星图。支持 `adapter`、`model_id`、`space`、`max_points`、`normalization` 和可选 `basis_id`，同一进程内复用最近生成的星图。`adapter=catalog&model_id=<slug>` 优先使用已安装星图，缺失时从本地词头生成。`adapter=local&model_id=<trace_id>` 读取轨迹旁的星图。
 - `POST /api/v1/traces/generate`：同步生成 Trace JSON（支持 `mock_qwen4` / `mock_dense` / `hf`）
 - `WS /ws/v1/trace`：流式推流接口，按 `init → N×token → complete`（异常时 `error`）推送实时解码帧
 

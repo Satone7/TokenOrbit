@@ -1,3 +1,6 @@
+import { Database, Orbit, Undo2 } from "lucide-react";
+import type { Hub } from "../hub/useHub";
+import { tokenWindow } from "../utils/tokenWindow";
 import type { UniverseState } from "../universe/useUniverse";
 import { ModeSwitch } from "../universe/Controls";
 import { LanguageSwitch, useI18n } from "../i18n";
@@ -9,6 +12,7 @@ import type { LiveStreamStatus } from "../types/liveApi";
 import { formatPct, formatTokenDisplay } from "../utils/traceTimeline";
 
 export interface TopTokenStripProps {
+  hub: Hub;
   trace: TraceDocument;
   universe: UniverseState;
   activeTokenIndex: number;
@@ -25,6 +29,7 @@ export interface TopTokenStripProps {
 }
 
 export function TopTokenStrip({
+  hub,
   trace,
   universe,
   activeTokenIndex,
@@ -45,11 +50,11 @@ export function TopTokenStrip({
 
   useEffect(() => {
     activeBtnRef.current?.scrollIntoView({
-      behavior: "smooth",
+      behavior: trace.tokens.length > 64 ? "instant" : "smooth",
       inline: "nearest",
       block: "nearest",
     });
-  }, [activeTokenIndex, trace.tokens.length]);
+  }, [activeTokenIndex, trace.tokens.length, universe.browseName]);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -60,6 +65,7 @@ export function TopTokenStrip({
   };
 
   const { model, tokens } = trace;
+  const { start, end } = tokenWindow(tokens.length, activeTokenIndex);
   const architecture = [
     t.layers(model.num_layers),
     model.attention_pattern.includes("deltanet") ? t.hybrid : t.dense,
@@ -104,9 +110,11 @@ export function TopTokenStrip({
           <div className="relative">
             <select
               aria-label={t.sample}
-              value={customFileName ? "__custom__" : selectedSampleId}
+              value={
+                universe.browseName ? "__stars__" : customFileName ? "__custom__" : selectedSampleId
+              }
               onChange={(e) => onSelectSample(e.target.value)}
-              title={source ?? t.sample}
+              title={universe.browseName ?? source ?? t.sample}
               className="model-select"
             >
               {SAMPLE_PRESETS.map((s) => (
@@ -114,6 +122,20 @@ export function TopTokenStrip({
                   {s.model} ({t[s.kind]})
                 </option>
               ))}
+              {!!hub.traces.length && (
+                <optgroup label={t.hub.local}>
+                  {hub.traces.map((item) => (
+                    <option key={item.id} value={"private:" + item.id}>
+                      {item.title} · {item.token_count.toLocaleString("en-US")} {t.hub.vocab}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {universe.browseName && (
+                <option disabled value="__stars__">
+                  {universe.browseName}
+                </option>
+              )}
               {customFileName && (
                 <option disabled value="__custom__">
                   {source}
@@ -131,7 +153,7 @@ export function TopTokenStrip({
           className="model-meta"
           title={`${t.hiddenSize} · ${model.hidden_size} / v${trace.schema_version}`}
         >
-          {architecture}
+          {!universe.browseName && architecture}
         </span>
         <div className="ml-auto flex items-center gap-2">
           <button
@@ -151,6 +173,15 @@ export function TopTokenStrip({
             </ol>
           </div>
           <LanguageSwitch />
+          <button
+            className="tool hub-toggle"
+            onClick={() => hub.setOpen(true)}
+            aria-haspopup="dialog"
+          >
+            <Database size={15} />
+            {t.hub.title}
+            {hub.percent !== null && <small>{hub.percent}%</small>}
+          </button>
           <input
             ref={fileInputRef}
             type="file"
@@ -170,6 +201,7 @@ export function TopTokenStrip({
           </button>
           <button
             className="tool"
+            disabled={!!universe.browseName}
             onClick={onExportJson}
             title={t.exportHint}
             aria-label={t.export}
@@ -188,45 +220,101 @@ export function TopTokenStrip({
           </button>
         </div>
       </div>
-      <div className="tokens-row">
-        <div className="instrument-scroll flex min-w-0 items-center flex-1 gap-2 overflow-x-auto">
-          <span className="eyebrow">{t.prompt}</span>
-          <div className="flex shrink-0">
-            {!trace.prompt_tokens.length && (
-              <span className="prompt-token">{trace.prompt || "—"}</span>
-            )}
-            {trace.prompt_tokens.map((tok, i) => (
-              <span
-                key={i}
-                title={`${t.prompt} #${i} · ID ${tok.token_id}`}
-                className="prompt-token"
-              >
-                {formatTokenDisplay(tok.token)}
-              </span>
-            ))}
-          </div>
-          <span className="text-slate-500">→</span>
-          <span className="eyebrow text-cyan-300">{t.decode}</span>
-          <div className="flex gap-1 shrink-0">
-            {tokens.map((tok, i) => (
-              <button
-                key={i}
-                ref={i === activeTokenIndex ? activeBtnRef : undefined}
-                onClick={() => onSelectToken(i)}
-                title={stepTitle(tok)}
-                aria-pressed={i === activeTokenIndex}
-                className="generated-token"
-              >
-                {formatTokenDisplay(tok.output_token.token)}
-                <span style={{ width: formatPct(tok.output_prob) }} />
-              </button>
-            ))}
-          </div>
+      {universe.browseName ? (
+        <div className="tokens-row hub-browse">
+          <Orbit size={16} />
+          {universe.browseName}
+          <button className="tool ml-auto" onClick={universe.toggle}>
+            <Undo2 size={14} />
+            {t.hub.back}
+          </button>
         </div>
-        <span className="shrink-0 text-xs text-slate-300 tabular-nums" title={stepTitle(active)}>
-          {t.token} {activeTokenIndex + 1} / {tokens.length}
-        </span>
-      </div>
+      ) : (
+        <div className="tokens-row">
+          <div className="instrument-scroll flex min-w-0 items-center flex-1 gap-2 overflow-x-auto">
+            <span className="eyebrow">{t.prompt}</span>
+            <div className="flex shrink-0">
+              {!trace.prompt_tokens.length && (
+                <span className="prompt-token">{trace.prompt || "—"}</span>
+              )}
+              {trace.prompt_tokens.map((tok, i) => (
+                <span
+                  key={i}
+                  title={`${t.prompt} #${i} · ID ${tok.token_id}`}
+                  className="prompt-token"
+                >
+                  {formatTokenDisplay(tok.token)}
+                </span>
+              ))}
+            </div>
+            <span className="text-slate-500">→</span>
+            <span className="eyebrow text-cyan-300">{t.decode}</span>
+            <div className="flex gap-1 shrink-0">
+              {start > 0 && (
+                <button
+                  className="generated-token"
+                  aria-label={t.hub.previous}
+                  onClick={() => onSelectToken(start - 1)}
+                >
+                  …
+                </button>
+              )}
+              {tokens.slice(start, end).map((tok, j) => {
+                const i = j + start;
+                return (
+                  <button
+                    key={i}
+                    ref={i === activeTokenIndex ? activeBtnRef : undefined}
+                    onClick={() => onSelectToken(i)}
+                    title={stepTitle(tok)}
+                    aria-pressed={i === activeTokenIndex}
+                    className="generated-token"
+                  >
+                    {formatTokenDisplay(tok.output_token.token)}
+                    <span style={{ width: formatPct(tok.output_prob) }} />
+                  </button>
+                );
+              })}
+              {end < tokens.length && (
+                <button
+                  className="generated-token"
+                  aria-label={t.hub.next}
+                  onClick={() => onSelectToken(end)}
+                >
+                  …
+                </button>
+              )}
+            </div>
+          </div>
+          <span className="shrink-0 text-xs text-slate-300 tabular-nums" title={stepTitle(active)}>
+            {t.token}{" "}
+            {tokens.length > 64 ? (
+              <input
+                className="hub-jump"
+                key={activeTokenIndex}
+                type="number"
+                min={1}
+                max={tokens.length}
+                defaultValue={activeTokenIndex + 1}
+                aria-label={t.hub.jump}
+                title={t.hub.jump}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const n = e.currentTarget.valueAsNumber;
+                  if (Number.isInteger(n) && n >= 1 && n <= tokens.length) onSelectToken(n - 1);
+                  else e.currentTarget.value = String(activeTokenIndex + 1);
+                }}
+              />
+            ) : (
+              activeTokenIndex + 1
+            )}{" "}
+            / {tokens.length}
+          </span>
+        </div>
+      )}
     </header>
   );
 }

@@ -28,3 +28,10 @@ pnpm-debug.log*
 # Local env
 .env
 .env.local
+
+# Private captures and locally generated model assets
+local-demos/
+*.local-trace.json
+*.safetensors
+*.part
+release-out/

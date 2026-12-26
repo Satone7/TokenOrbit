@@ -1,3 +1,5 @@
+import { useHub, matches } from "./hub/useHub";
+import { ModelHub } from "./hub/ModelHub";
 import { useUniverse } from "./universe/useUniverse";
 import type { Source } from "./universe/pack";
 import { LanguageSwitch, useI18n } from "./i18n";
@@ -43,6 +45,7 @@ interface Problem {
 
 export function App() {
   const { t } = useI18n();
+  const hub = useHub();
   const requestId = useRef(0);
   const [trace, setTrace] = useState<TraceDocument | null>(null);
   const [source, setSource] = useState<Source>({ kind: "sample", prefix: "" });
@@ -122,14 +125,17 @@ export function App() {
 
   // Load sample preset by ID
   const loadSamplePreset = useCallback(
-    async (sampleId: string) => {
+    async (sampleId: string, adjacent = false) => {
+      const privateId = sampleId.startsWith("private:") ? sampleId.slice(8) : null;
       closeActiveSocket();
       const preset = SAMPLE_PRESETS.find((s) => s.id === sampleId) ?? SAMPLE_PRESETS[0];
       setLoading(true);
       setErrorMsg(null);
       const request = ++requestId.current;
       try {
-        const res = await fetch(preset.url);
+        const res = await fetch(
+          privateId ? "/api/v1/local-traces/" + encodeURIComponent(privateId) : preset.url
+        );
         if (!res.ok) throw new Error();
         const checked = validateTraceDocument(await res.json());
         if (request !== requestId.current) return;
@@ -137,12 +143,18 @@ export function App() {
           setErrorMsg({ key: checked.error, index: checked.index });
           return;
         }
-        setSelectedSampleId(preset.id);
-        setSource({
-          kind: "sample",
-          model: preset.kind === "real" ? checked.doc.model.name : undefined,
-          prefix: preset.url.replace(/\.json$/, ""),
-        });
+        setSelectedSampleId(privateId ? sampleId : preset.id);
+        setSource(
+          privateId
+            ? adjacent
+              ? { kind: "library", adapter: "local", model: privateId }
+              : { kind: "local", files: [] }
+            : {
+                kind: "sample",
+                model: preset.kind === "real" ? checked.doc.model.name : undefined,
+                prefix: preset.url.replace(/\.json$/, ""),
+              }
+        );
         applyTraceDocument(checked.doc, null);
       } catch {
         if (request === requestId.current) setErrorMsg({ key: "sample" });
@@ -161,8 +173,12 @@ export function App() {
   const handleLoadLocalFile = useCallback(
     async (files: File[]) => {
       const file =
-        files.find((f) => f.name.endsWith(".json") && !f.name.endsWith(".universe.json")) ??
-        files[0];
+        files.find(
+          (f) =>
+            f.name.endsWith(".json") &&
+            f.name !== "universe.json" &&
+            !f.name.endsWith(".universe.json")
+        ) ?? files[0];
       if (!file) return;
       closeActiveSocket();
       const request = ++requestId.current;
@@ -382,7 +398,29 @@ export function App() {
     return trace.tokens[activeTokenIndex] ?? trace.tokens[0] ?? null;
   }, [trace, activeTokenIndex]);
 
-  const universe = useUniverse(activeToken, source);
+  const canMatch =
+    source.kind === "local"
+      ? !source.files.some((f) => f.name.endsWith(".bin"))
+      : source.kind === "sample" && !!source.model;
+  const localSlug =
+    selectedSampleId.startsWith("private:") && !customFileName
+      ? hub.traces.find((item) => "private:" + item.id === selectedSampleId)?.catalog_slug
+      : undefined;
+  const matched =
+    trace && canMatch && hub.online && activeToken?.universe_projections?.output
+      ? hub.models.find(
+          (m) =>
+            (m.universe_installed || m.head_output_installed) &&
+            (localSlug ? m.slug === localSlug : matches(m, trace.model.name))
+        )?.slug
+      : undefined;
+  const skySource = useMemo<Source>(
+    () => (matched ? { kind: "library", adapter: "catalog", model: matched } : source),
+    [matched, source]
+  );
+  const universe = useUniverse(activeToken, skySource);
+  const { leaveBrowse } = universe;
+  useEffect(() => leaveBrowse(), [trace, leaveBrowse]);
   const timelineSteps = useMemo(() => {
     if (!activeToken) return [];
     return buildTimelineSteps(activeToken, projectionMode, universe.view ?? undefined);
@@ -458,7 +496,9 @@ export function App() {
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
+        hub.open ||
         liveModalOpen ||
+        (universe.browseName && !["u", "/", "r"].includes(e.key.toLowerCase())) ||
         document.getElementById("reading-guide")?.getClientRects().length ||
         !activeStep
       )
@@ -506,6 +546,8 @@ export function App() {
   }, [
     activeTokenIndex,
     activeStep,
+    hub.open,
+    universe.browseName,
     universe.toggle,
     universe.focusSearch,
     handleResetCamera,
@@ -595,6 +637,7 @@ export function App() {
     >
       {/* Top Token Strip */}
       <TopTokenStrip
+        hub={hub}
         universe={universe}
         trace={trace}
         activeTokenIndex={activeTokenIndex}
@@ -602,7 +645,12 @@ export function App() {
         customFileName={customFileName}
         liveStatus={liveStatus}
         onSelectToken={handleSelectToken}
-        onSelectSample={(id) => void loadSamplePreset(id)}
+        onSelectSample={(id) =>
+          void loadSamplePreset(
+            id,
+            hub.traces.find((item) => "private:" + item.id === id)?.has_local_universe
+          )
+        }
         onUploadFile={(file) => void handleLoadLocalFile(file)}
         onExportJson={handleExportJson}
         onOpenLiveDecode={() => {
@@ -663,6 +711,7 @@ export function App() {
         />
 
         <LeftControlPanel
+          onOpenHub={() => hub.setOpen(true)}
           universe={universe}
           trace={trace}
           projectionMode={projectionMode}
@@ -690,21 +739,31 @@ export function App() {
       </main>
 
       {/* Bottom Dual-Layer Playback Timeline */}
-      <BottomTimelineBar
-        trace={trace}
-        steps={timelineSteps}
-        activeStepIndex={clampedStepIndex}
-        isPlaying={isPlaying}
-        speed={speed}
-        progressiveMode={progressiveMode}
-        onChangeStep={(idx) => {
+      {!universe.browseName && (
+        <BottomTimelineBar
+          trace={trace}
+          steps={timelineSteps}
+          activeStepIndex={clampedStepIndex}
+          isPlaying={isPlaying}
+          speed={speed}
+          progressiveMode={progressiveMode}
+          onChangeStep={(idx) => {
+            setIsPlaying(false);
+            setActiveStepIndex(idx);
+          }}
+          onStepDelta={handleStepDelta}
+          onTogglePlay={handleTogglePlay}
+          onChangeSpeed={setSpeed}
+          onToggleProgressive={() => setProgressiveMode((p) => !p)}
+        />
+      )}
+      <ModelHub
+        hub={hub}
+        onOpenSky={(m) => {
           setIsPlaying(false);
-          setActiveStepIndex(idx);
+          universe.explore(m.slug, m.display_name);
+          hub.setOpen(false);
         }}
-        onStepDelta={handleStepDelta}
-        onTogglePlay={handleTogglePlay}
-        onChangeSpeed={setSpeed}
-        onToggleProgressive={() => setProgressiveMode((p) => !p)}
       />
 
       {/* Full-Window Drag-and-Drop Overlay */}

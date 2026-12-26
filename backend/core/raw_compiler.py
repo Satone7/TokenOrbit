@@ -23,7 +23,7 @@ from .raw_capture import (
     TruncatedTensor,
     read_json,
 )
-from .raw_lens import OfflineLens, Vocabulary
+from .raw_lens import LensNorm, OfflineLens, Vocabulary
 from .schema import (
     LogitLensEntry,
     LogitLensSnapshot,
@@ -46,6 +46,8 @@ from .universe import Space, Universe, load_hf_universes, trace_ids, write_unive
 class CompileReport:
     level: str = "L0"
     has_lens: bool = False
+    lens_norm: str = "n/a"
+    norm_source: str = "n/a"
     tokens: int = 0
     layers: int = 0
     dtypes: list[str] = field(default_factory=list)
@@ -58,6 +60,7 @@ class CompileReport:
         return (
             f"raw-v1 {self.level} | tokens={self.tokens} layers={self.layers} "
             f"dtypes={','.join(self.dtypes)} lens={'yes' if self.has_lens else 'no'} "
+            f"lens_norm={self.lens_norm} norm_source={self.norm_source} "
             f"NaN/Inf=0 max_residual_error={self.max_residual_error:.6g} "
             f"max_3d_closure_error={self.max_closure_error:.6g} skipped_lines={self.skipped_lines}"
         )
@@ -341,6 +344,7 @@ def load_raw_capture(
     residual_tol: float = 1e-3,
     hf_model: str | Path | None = None,
     tokenizer: str | Path | None = None,
+    lens_norm: LensNorm = "auto",
 ) -> tuple[RawSequenceTrace, CompileReport]:
     """Decode all committed steps into host float64 states, optionally adding Logit Lens."""
     root = Path(directory)
@@ -389,7 +393,16 @@ def load_raw_capture(
         )
     metadata = _metadata(manifest, tokens, report)
     if hf_model:
-        lens = OfflineLens(str(hf_model), model.hidden_size, model.vocab_size, model.num_layers)
+        lens = OfflineLens(
+            str(hf_model),
+            model.hidden_size,
+            model.vocab_size,
+            model.num_layers,
+            lens_norm=lens_norm,
+            device_info=manifest.device_info,
+        )
+        report.lens_norm = lens.mode
+        report.norm_source = lens.norm_source
         for token in tokens:
             lens.apply(token, vocab)
     report.tokens = len(tokens)
@@ -453,6 +466,7 @@ def compile_raw_capture(
     residual_tol: float = 1e-3,
     hf_model: str | Path | None = None,
     tokenizer: str | Path | None = None,
+    lens_norm: LensNorm = "auto",
     universes: dict[Space, Universe] | None = None,
 ) -> tuple[TraceDocument, CompileReport]:
     """Compile a complete offline TraceDocument v1 and return the validation report."""
@@ -462,6 +476,7 @@ def compile_raw_capture(
         residual_tol=residual_tol,
         hf_model=hf_model,
         tokenizer=tokenizer,
+        lens_norm=lens_norm,
     )
     if default_projection == "auto":
         default_projection = "semantic_target" if report.has_lens else "global_pca"
@@ -494,6 +509,12 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
     )
     parser.add_argument("--hf-model", help="local HF directory or Hub ID for offline Logit Lens")
+    parser.add_argument(
+        "--lens-norm",
+        choices=("auto", "rmsnorm", "none"),
+        default="auto",
+        help="Final readout normalization, independent of trajectory normalization",
+    )
     parser.add_argument("--tokenizer", help="tokenizer directory or Hub ID for missing token text")
     parser.add_argument(
         "--allow-partial",
@@ -530,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
             default_projection=args.default_projection,
             hf_model=args.hf_model,
             tokenizer=args.tokenizer,
+            lens_norm=args.lens_norm,
             allow_partial=args.allow_partial,
             residual_tol=args.residual_tol,
         )

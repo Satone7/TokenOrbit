@@ -111,7 +111,12 @@ export function UniverseControls({ u }: Props) {
         ) : (
           <div className="segmented spaces">
             {(["output", "input"] as const).map((name) => (
-              <button key={name} aria-pressed={space === name} onClick={() => u.setSpace(name)}>
+              <button
+                key={name}
+                disabled={name === "input" && !u.inputAvailable}
+                aria-pressed={space === name}
+                onClick={() => u.setSpace(name)}
+              >
                 {sky[name]}
                 <code>{name === "output" ? "lm_head" : "embed_tokens"}</code>
               </button>
@@ -126,48 +131,50 @@ export function UniverseControls({ u }: Props) {
         )}
         {u.error && <p className="sky-error">{sky.unavailable}</p>}
       </section>
-      <section>
-        <h3>
-          <Telescope size={15} />
-          {sky.layers}
-        </h3>
-        <button
-          className="layer-switch"
-          role="switch"
-          aria-checked={overlay}
-          onClick={() => u.setOverlay(!overlay)}
-        >
-          {sky.overlay}
-          <span className="switch-track">
-            <span />
-          </span>
-        </button>
-        <button
-          className="layer-switch"
-          role="switch"
-          aria-checked={spotlight && overlay}
-          disabled={!overlay}
-          onClick={() => u.setSpotlight(!spotlight)}
-        >
-          {sky.spot}
-          <span className="switch-track">
-            <span />
-          </span>
-        </button>
-        <label className="sky-radius">
-          {sky.radius}
-          <input
-            type="range"
-            min={0.02}
-            max={1}
-            step={0.01}
-            value={radius}
-            disabled={!u.active}
-            onChange={(e) => u.setRadius(+e.target.value)}
-          />
-          <span>{(radius * meta.radius).toFixed(2)}</span>
-        </label>
-      </section>
+      {!u.browseName && (
+        <section>
+          <h3>
+            <Telescope size={15} />
+            {sky.layers}
+          </h3>
+          <button
+            className="layer-switch"
+            role="switch"
+            aria-checked={overlay}
+            onClick={() => u.setOverlay(!overlay)}
+          >
+            {sky.overlay}
+            <span className="switch-track">
+              <span />
+            </span>
+          </button>
+          <button
+            className="layer-switch"
+            role="switch"
+            aria-checked={spotlight && overlay}
+            disabled={!overlay}
+            onClick={() => u.setSpotlight(!spotlight)}
+          >
+            {sky.spot}
+            <span className="switch-track">
+              <span />
+            </span>
+          </button>
+          <label className="sky-radius">
+            {sky.radius}
+            <input
+              type="range"
+              min={0.02}
+              max={1}
+              step={0.01}
+              value={radius}
+              disabled={!u.active}
+              onChange={(e) => u.setRadius(+e.target.value)}
+            />
+            <span>{(radius * meta.radius).toFixed(2)}</span>
+          </label>
+        </section>
+      )}
       <section className="sky-categories">
         <h3>
           <Sparkles size={14} />

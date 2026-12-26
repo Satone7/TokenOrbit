@@ -1,3 +1,4 @@
+import { Database } from "lucide-react";
 import type { UniverseState } from "../universe/useUniverse";
 import { UniverseControls } from "../universe/Controls";
 import {
@@ -24,6 +25,7 @@ type Toggle = {
 
 export interface LeftControlPanelProps {
   trace: TraceDocument;
+  onOpenHub: () => void;
   universe: UniverseState;
   projectionMode: ProjectionMode;
   projectionMetadata: ProjectionMetadata;
@@ -37,6 +39,7 @@ export interface LeftControlPanelProps {
 
 export function LeftControlPanel({
   trace,
+  onOpenHub,
   universe,
   projectionMode,
   projectionMetadata,
@@ -103,7 +106,13 @@ export function LeftControlPanel({
         key={universe.enabled ? universe.selected : "trajectory"}
       >
         {universe.enabled ? (
-          <UniverseControls u={universe} />
+          <>
+            <UniverseControls u={universe} />
+            <button className="tool hub-shortcut" onClick={onOpenHub}>
+              <Database size={15} />
+              {t.hub.title}
+            </button>
+          </>
         ) : (
           <>
             <section>

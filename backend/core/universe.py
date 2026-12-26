@@ -19,7 +19,7 @@ from typing import Literal
 import numpy as np
 
 from .projector import LinearProjector, gram_schmidt_orthonormalize
-from .raw_lens import Checkpoint
+from .raw_lens import Checkpoint, tokenizer_root
 from .schema import (
     NormalizationMode,
     RawTokenTrace,
@@ -354,12 +354,12 @@ def build_weight_universes(
     import torch
 
     tied = "output" not in weights
-    shape = weights["input"].shape
+    shape = weights["input" if tied else "output"].shape
     if len(shape) != 2:
         raise ValueError("Expected an embedding matrix")
     texts, cats = _lexicon(tokenizer, shape[0])
     result = {}
-    for name in ["output"] if tied else ["output", "input"]:
+    for name in ["output"] if tied or "input" not in weights else ["output", "input"]:
         tensor = weights["input" if tied else name].detach().cpu().contiguous()
         if tensor.shape != shape:
             raise ValueError("Input/output vocabulary weight dimensions differ")
@@ -399,6 +399,10 @@ def load_hf_universes(
     weights, _ = Checkpoint(str(path)).tensors(
         config.get("text_config", config), vocabulary_only=True
     )
+    # Release heads pin their own frame across different BLAS implementations.
+    if (path / "universe-bases.json").is_file():
+        pinned = json.loads((path / "universe-bases.json").read_text(encoding="utf-8"))
+    path = tokenizer_root(path)
     if (path / "tokenizer.json").is_file():
         from tokenizers import Tokenizer
 

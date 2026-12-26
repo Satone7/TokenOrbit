@@ -15,6 +15,72 @@ function messages(locale: Locale) {
   const layer = (index: number) => tr(`Layer ${index}`, `第 ${index} 层`);
   const stage = { h0: embedding, attn: attention, ffn, ple };
   return {
+    hub: {
+      title: tr("Model Hub", "模型库"),
+      subtitle: tr(
+        "Explore vocabularies or compile captures locally.",
+        "浏览词表星空，或下载词头在本机补算预测。"
+      ),
+      online: tr("Local server connected", "本地服务已连接"),
+      offline: tr("Local server offline", "本地服务未连接"),
+      static: tr(
+        "Start the local server to install assets, or download manually from",
+        "启动本地服务即可安装，也可手动下载资源"
+      ),
+      reconnect: tr("Reconnect", "重新连接"),
+      refresh: tr("Refresh from GitHub", "刷新 GitHub 清单"),
+      refreshed: tr("Catalog updated.", "清单已更新。"),
+      fallback: tr(
+        "GitHub unavailable. Using the local catalog.",
+        "暂时无法访问 GitHub，已保留本地清单。"
+      ),
+      failed: tr(
+        "Request failed. Check the server and try again.",
+        "操作失败，请检查本地服务后重试。"
+      ),
+      mirror: tr("GitHub mirror prefix", "GitHub 加速前缀"),
+      direct: tr("Optional · direct by default", "选填，默认直连"),
+      invalid: tr("Use an HTTP or HTTPS URL.", "请输入 HTTP 或 HTTPS 地址。"),
+      tied: tr("Tied", "共享词头"),
+      dual: tr("Dual space", "双空间"),
+      pending: tr("Coming soon", "待发布"),
+      vocab: tr("tokens", "词元"),
+      width: tr("dimensions", "维"),
+      sky: tr("Universe", "宇宙星空包"),
+      heads: tr("Model heads", "词头权重包"),
+      output: tr("Output head", "输出头"),
+      full: tr("Both heads", "完整双词头"),
+      shared: tr("Shared head", "共享词头"),
+      download: tr("Download from GitHub", "从 GitHub 下载星空"),
+      downloadHead: tr("Download head", "下载词头"),
+      open: tr("Open universe", "打开宇宙"),
+      copy: tr("Copy compile command", "复制编译命令"),
+      copied: tr("Command copied", "命令已复制"),
+      remove: tr("Delete local copy", "删除本地缓存"),
+      confirm: tr("Confirm delete", "确认删除"),
+      close: tr("Close", "关闭"),
+      cancel: tr("Cancel", "取消"),
+      cancelled: tr("Download cancelled", "下载已取消"),
+      cancelling: tr("Cancelling…", "取消中…"),
+      installing: tr("Verifying and installing…", "正在校验与安装…"),
+      checksum: tr("SHA-256 mismatch. File discarded.", "SHA-256 校验失败，文件已丢弃。"),
+      size: tr("Incorrect file size. File discarded.", "文件大小不符，已丢弃。"),
+      transfer: tr(
+        "Download failed. Check your connection and disk space.",
+        "下载失败，请检查网络与磁盘空间。"
+      ),
+      archive: tr(
+        "Invalid or unsafe package. Installation blocked.",
+        "资源包无效或不安全，已阻止安装。"
+      ),
+      local: tr("Local Traces", "本地演示轨迹"),
+      stars: tr("Star inspector", "词元星辰详情"),
+      library: tr("Local trace folder", "本地轨迹目录"),
+      back: tr("Return to trace", "返回轨迹"),
+      jump: tr("Jump to token", "跳转到词元"),
+      previous: tr("Previous tokens", "前一组词元"),
+      next: tr("Next tokens", "后一组词元"),
+    },
     sky: {
       trajectory: tr("Trajectory", "轨迹模式"),
       universe: tr("Universe", "宇宙模式"),

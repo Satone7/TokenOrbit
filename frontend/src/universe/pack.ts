@@ -2,6 +2,7 @@ import type { UniverseSpace, Vec3 } from "@shared/schema";
 
 export const colors = ["#fbbf24", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#94a3b8"];
 export interface Meta {
+  available_spaces?: UniverseSpace[];
   version: number;
   space: UniverseSpace;
   rendered_count: number;
@@ -32,13 +33,14 @@ export interface Stars {
 
 export type Source =
   | { kind: "sample"; prefix: string; model?: string }
+  | { kind: "library"; adapter: "catalog" | "local"; model: string; standalone?: string }
   | { kind: "local"; files: File[] }
   | { kind: "live"; base: string; adapter: string; model: string };
 
 export async function readPack(
   source: Source,
   space: UniverseSpace,
-  basis: string,
+  basis: string | undefined,
   normalization: string,
   full: boolean,
   signal: AbortSignal
@@ -51,8 +53,12 @@ export async function readPack(
   let meta: Meta;
   let binary: ArrayBuffer;
   if (source.kind === "local") {
-    const json = source.files.find((f) => f.name.endsWith(".universe.json"));
-    const bin = source.files.find((f) => f.name.endsWith(".universe.bin"));
+    const json = source.files.find(
+      (f) => f.name === "universe.json" || f.name.endsWith(".universe.json")
+    );
+    const bin = source.files.find(
+      (f) => f.name === "universe.bin" || f.name.endsWith(".universe.bin")
+    );
     if (!json || !bin) throw new Error("missing");
     meta = JSON.parse(await json.text()).spaces[space];
     binary = await bin.arrayBuffer();
@@ -65,28 +71,33 @@ export async function readPack(
     binary = await data.arrayBuffer();
   } else {
     const { base, adapter, model } =
-      source.kind === "live" ? source : { base: "", adapter: "hf", model: source.model };
+      source.kind === "sample"
+        ? { base: "", adapter: "hf", model: source.model }
+        : source.kind === "library"
+          ? { ...source, base: "" }
+          : source;
     const params = new URLSearchParams({
       adapter,
       space,
       normalization,
-      basis_id: basis,
       max_points: "0",
     });
-    if (adapter === "hf") {
+    if (basis) params.set("basis_id", basis);
+    if (adapter === "hf" || source.kind === "library") {
       if (!model) throw new Error("missing");
       params.set("model_id", model);
     }
     const url = (part: string) => base + "/api/v1/universe/" + part + "?" + params;
     meta = await (await get(url("meta"))).json();
-    if (meta.basis_id !== basis) throw new Error("mismatch");
+    if (basis && meta.basis_id !== basis) throw new Error("mismatch");
+    params.set("basis_id", meta.basis_id);
     binary = await (await get(url("binary"))).arrayBuffer();
   }
   if (
     !meta ||
     meta.version !== 1 ||
     meta.space !== space ||
-    meta.basis_id !== basis ||
+    (basis && meta.basis_id !== basis) ||
     !Number.isFinite(meta.radius) ||
     meta.radius <= 0 ||
     !Number.isFinite(meta.pos_scale) ||

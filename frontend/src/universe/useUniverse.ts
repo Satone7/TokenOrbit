@@ -2,7 +2,11 @@ import type { TokenTrace, UniverseSpace } from "@shared/schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { indexOfId, nearest, point, readPack, type Source, type Stars } from "./pack";
 
-export function useUniverse(token: TokenTrace | null, source: Source) {
+export function useUniverse(token: TokenTrace | null, original: Source) {
+  const [browse, setBrowse] = useState<Extract<Source, { kind: "library" }> | null>(null);
+  const source = browse ?? original;
+  const browseName = browse?.standalone;
+
   // Never apply the previous trace's space/full toggle to a newly selected model.
   const [capture, setCapture] = useState(source);
   const changing = capture !== source;
@@ -21,10 +25,13 @@ export function useUniverse(token: TokenTrace | null, source: Source) {
   const [focusRequest, setFocusRequest] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const views = token?.universe_projections;
-  const view = views?.[space] ?? views?.output;
+  const view = browse ? undefined : (views?.[space] ?? views?.output);
   const basis = view?.basis_id;
-  const normalization = view?.metadata.normalization;
-  const stars = !changing && enabled && data?.meta.basis_id === basis ? data : null;
+  const normalization = browse ? "unit_sphere" : view?.metadata.normalization;
+  const stars =
+    !changing && enabled && (browse ? data?.meta.space === space : data?.meta.basis_id === basis)
+      ? data
+      : null;
   const selected = stars && selection ? indexOfId(stars.ids, selection.id) : -1;
   const neighbors = useMemo(
     () =>
@@ -40,11 +47,12 @@ export function useUniverse(token: TokenTrace | null, source: Source) {
     setMask(63);
     setError("");
     setData(null);
-    setOverlay(true);
-  }, [source]);
+    setOverlay(!browse);
+    setBusy(false);
+  }, [source, browse]);
 
   useEffect(() => {
-    if (changing || !enabled || !basis || !normalization) return;
+    if (changing || !enabled || (!basis && !browse) || !normalization) return;
     const req = new AbortController();
     setBusy(true);
     setError("");
@@ -61,7 +69,7 @@ export function useUniverse(token: TokenTrace | null, source: Source) {
         setBusy(false);
       });
     return () => req.abort();
-  }, [changing, source, space, enabled, basis, normalization, full, reload]);
+  }, [changing, source, space, enabled, basis, normalization, full, reload, browse]);
 
   const select = useCallback(
     (index: number) => {
@@ -76,7 +84,16 @@ export function useUniverse(token: TokenTrace | null, source: Source) {
     setMask(next);
     if (stars && selected >= 0 && !(next & (1 << stars.categories[selected]))) clear();
   };
-  const toggle = useCallback(() => setEnabled((v) => !v), []);
+  const leaveBrowse = useCallback(() => setBrowse(null), []);
+  const toggle = useCallback(() => {
+    setBrowse(null);
+    setEnabled((v) => !v);
+  }, []);
+  const explore = (slug: string, name: string) => {
+    setBrowse({ kind: "library", adapter: "catalog", model: slug, standalone: name });
+    setEnabled(true);
+    setOverlay(false);
+  };
   const focusSearch = useCallback(() => {
     setEnabled(true);
     setFocusRequest((v) => v + 1);
@@ -99,7 +116,12 @@ export function useUniverse(token: TokenTrace | null, source: Source) {
     stars,
     busy,
     error,
-    legacy: !views?.output,
+    legacy: !browse && !views?.output,
+    browseName,
+    explore,
+    leaveBrowse,
+    inputAvailable:
+      (!!browse || !!views?.input) && (stars?.meta.available_spaces?.includes("input") ?? true),
     canLoadFull: source.kind === "sample" && !!source.model && !!stars && !stars.meta.is_full_vocab,
     loadFull: () => setFull(true),
     retry: () => setReload((n) => n + 1),
