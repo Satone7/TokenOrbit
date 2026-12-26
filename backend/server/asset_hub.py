@@ -270,6 +270,22 @@ class AssetHub:
             for name in (model.slug, model.model_id, model.display_name):
                 if _canonical(name) and query_key.startswith(_canonical(name)):
                     return model
+        # Fallback: unique shorthand match (e.g. "Qwen4-35B" -> "qwen4-35b-a3b",
+        # "Qwen3.8-125B" -> "qwen3.8-flash-next-125b-a6b") when unambiguous.
+        tokens = [t for t in re.split(r"[^a-z0-9]+", query.lower().split("/")[-1]) if t]
+        if len(tokens) >= 2:
+            hits = []
+            for model in self.catalog.models:
+                hay = [
+                    t
+                    for t in re.split(r"[^a-z0-9]+", model.slug.lower())
+                    if t
+                ]
+                it = iter(hay)
+                if all(tok in it for tok in tokens):
+                    hits.append(model)
+            if len(hits) == 1:
+                return hits[0]
         return None
 
     def model(self, slug: str):
